@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import UUID, uuid4
@@ -30,6 +31,14 @@ type Admin = psycopg.Connection[Any]
 @pytest.fixture(scope="module")
 def s3(stack: Stack) -> Any:
     return make_client(stack.settings)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def nothing_is_processed(stack: Stack) -> Iterator[None]:
+    """Yükleme tek başına sınanır; işleme test_processing.py'dedir."""
+    stack.compose("stop", "worker", "dispatcher")
+    yield
+    stack.up()
 
 
 def object_keys(s3: Any) -> set[str]:
@@ -356,7 +365,7 @@ def test_queue_outage_does_not_stop_uploads(client: Client, stack: Stack) -> Non
     try:
         assert client.upload(headers).status_code == 202
     finally:
-        stack.up()
+        stack.up("valkey")
 
 
 def test_storage_outage_leaves_no_record(
@@ -368,7 +377,7 @@ def test_storage_outage_leaves_no_record(
     try:
         assert code(client.upload(headers, key=key)) == (503, "SERVICE_UNAVAILABLE")
     finally:
-        stack.up()
+        stack.up("seaweedfs")
     assert state(s3, admin) == before
     # Aynı anahtarla yeniden denemek güvenlidir.
     assert client.upload(headers, key=key).status_code == 202

@@ -8,18 +8,31 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class QueueSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DOCFLOW_", extra="ignore")
 
-    database_url: SecretStr
     queue_url: SecretStr
+    log_level: str = "INFO"
+
+
+class DispatcherSettings(QueueSettings):
+    """Göndericiye uygulama veritabanı ve nesne deposu bilgisi verilmez."""
+
+    dispatcher_database_url: SecretStr
+
+
+class Settings(QueueSettings):
+    database_url: SecretStr
     s3_endpoint_url: str
     s3_access_key: SecretStr
     s3_secret_key: SecretStr
     s3_bucket: str
     # Yalnızca http ile çalışan yerel ortamda kapatılır.
     cookie_secure: bool = True
-    log_level: str = "INFO"
+    # Gerçek uygulamalar S1-7 ölçümünden sonra eklenir; ücretli servis ayrıca onay ister.
+    ocr_backend: str = "mock"
+    classifier_backend: str = "mock"
+    extractor_backend: str = "mock"
 
 
 @lru_cache

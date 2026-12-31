@@ -1,0 +1,104 @@
+"""İşin adımları. Katmanların sırasını yalnızca burası bilir (ADR-010)."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from tempfile import TemporaryFile
+from uuid import UUID
+
+import psycopg
+from docflow_contracts.layers import ExtractionInvalid, SourceFile
+from docflow_contracts.types import ValidatedExtraction
+from docflow_core.settings import Settings
+from docflow_core.storage import ObjectStore, StorageUnavailable
+
+from docflow_worker import jobs
+from docflow_worker.backends import Layers
+from docflow_worker.errors import DocumentError
+from docflow_worker.isolation import INSPECT, run_isolated
+
+logger = logging.getLogger(__name__)
+
+PREPROCESS_SECONDS = 30
+# Kilit süresi için; uygulama kendi sınırını bundan kısa tutar.
+LAYER_SECONDS = 60
+
+
+def process(
+    settings: Settings, objects: ObjectStore, layers: Layers, tenant_id: UUID, job_id: UUID
+) -> None:
+    url = settings.database_url.get_secret_value()
+    with psycopg.connect(url, autocommit=True, connect_timeout=5) as connection:
+        job = jobs.claim(connection, tenant_id, job_id)
+        if job is None:
+            logger.info("iş atlandı", extra={"job_id": str(job_id)})
+            return
+        try:
+            execute(connection, objects, layers, job)
+        except jobs.LostLease:
+            logger.warning(
+                "iş kilidi kaybedildi; sonuç yazılmadı",
+                extra={"job_id": str(job_id), "run": job.run},
+            )
+
+
+def execute(
+    connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: jobs.Job
+) -> None:
+    extra = {"job_id": str(job.id), "run": job.run}
+    try:
+        run(connection, objects, layers, job)
+    except DocumentError as error:
+        jobs.fail(connection, job, error.code)
+        logger.info("belge işlenemedi", extra=extra | {"error_code": error.code})
+    except (jobs.LostLease, psycopg.OperationalError):
+        raise  # veritabanı kesilirse kilit süresi dolunca iş yeniden gönderilir
+    except Exception as error:
+        code = "SERVICE_UNAVAILABLE" if isinstance(error, StorageUnavailable) else "INTERNAL_ERROR"
+        again = jobs.release(connection, job, code)
+        logger.warning(
+            "iş yarıda kaldı",
+            extra=extra | {"error_type": type(error).__name__, "will_retry": again},
+        )
+    else:
+        logger.info("iş tamamlandı", extra=extra)
+
+
+def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: jobs.Job) -> None:
+    schema_id, schema = jobs.load_schema(connection, job)
+    with TemporaryFile() as content:
+        jobs.enter_stage(connection, job, "preprocessing", PREPROCESS_SECONDS)
+        objects.download(job.object_key, content)
+        content.seek(0)
+        digest = hashlib.sha256()
+        while chunk := content.read(1024 * 1024):
+            digest.update(chunk)
+        if digest.digest() != job.sha256:
+            raise RuntimeError("depodaki dosya yüklenen dosya değil")
+        page_count = int(run_isolated(INSPECT, content, PREPROCESS_SECONDS)["page_count"])
+
+        jobs.enter_stage(connection, job, "ocr", LAYER_SECONDS)
+        content.seek(0)
+        text = layers.ocr.read(SourceFile(content, job.mime_type, job.sha256, page_count))
+
+    jobs.enter_stage(connection, job, "classifying", LAYER_SECONDS)
+    document_type = layers.classifier.classify(text).document_type or schema.document_type
+    if document_type == schema.document_type:
+        jobs.enter_stage(connection, job, "extracting", LAYER_SECONDS)
+        try:
+            extraction = layers.extractor.extract(text, schema)
+            jobs.enter_stage(connection, job, "validating", LAYER_SECONDS)
+            result = layers.validator.validate(extraction, schema)
+        except ExtractionInvalid as error:
+            raise DocumentError("EXTRACTION_INVALID") from error
+    else:
+        # Şema bu türe ait değil: alan çıkarılmaz, kişi karar verir.
+        result = ValidatedExtraction(
+            fields={}, tables={}, reasons=["REVIEW_REQUIRED_BY_POLICY", "UNSUPPORTED_DOCUMENT_TYPE"]
+        )
+    jobs.succeed(
+        connection,
+        job,
+        jobs.Outcome(page_count, document_type, schema_id, result, layers.versions),
+    )

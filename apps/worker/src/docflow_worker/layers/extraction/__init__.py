@@ -1,0 +1,1 @@
+"""Metin ve şema → alanlar."""
