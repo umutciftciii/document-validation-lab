@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: smoke help setup lint typecheck test build secrets audit security check format up down stack-test samples
+.PHONY: ocr-benchmark smoke help setup lint typecheck test build secrets audit security check format up down stack-test samples
 
 help: ## Komutları listele
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-14s %s\n", $$1, $$2}'
 
 setup: ## Bağımlılıkları kilit dosyalarından kur
 	uv sync --locked --all-packages
@@ -37,6 +37,11 @@ stack-test: ## Compose testleri; geçici ayrı ortam açar, sonunda siler
 
 smoke: ## Açık ortamda curl ile tam akış: make smoke FILE=samples/01-klasik-sade.pdf
 	scripts/smoke.sh $(FILE)
+
+ocr-benchmark: ## Yerel OCR karşılaştırması; rapor ocr-sonuc/ klasörüne yazılır
+	docker build --file tests/ocr_benchmark/Dockerfile --tag docflow-ocr-benchmark .
+	mkdir -p ocr-sonuc
+	docker run --rm --network none --volume "$(CURDIR)/ocr-sonuc:/out" docflow-ocr-benchmark --output /out
 
 samples: ## Cevabı bilinen 30 sentetik faturayı samples/ klasörüne üret
 	uv run python -m tests.samples.generate samples
