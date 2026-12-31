@@ -92,6 +92,16 @@ class Stack:
     def up(self, *options: str) -> None:
         self.compose("up", "--detach", "--wait", "--wait-timeout", "120", *options)
 
+    def kill(self, *services: str) -> None:
+        """SIGKILL. Süreçler gerçekten ölmeden dönmez; yoksa `up` onları hâlâ çalışıyor sanar."""
+        self.compose("kill", "--signal", "SIGKILL", *services)
+
+        def dead() -> bool:
+            running = {c["Service"] for c in self.containers() if c["State"] == "running"}
+            return not (running & set(services) if services else running)
+
+        eventually(dead)
+
     def containers(self) -> list[dict[str, Any]]:
         output = self.compose("ps", "--format", "json")
         return [json.loads(line) for line in output.splitlines()]
