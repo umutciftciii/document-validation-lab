@@ -6,8 +6,9 @@
     "node": ">=22 <23"
   },
   "scripts": {
+    "generate": "pnpm --filter @docflow/contracts generate",
     "lint": "pnpm --recursive lint",
-    "typecheck": "pnpm --recursive typecheck",
+    "typecheck": "pnpm generate && pnpm --recursive typecheck",
     "test": "pnpm --recursive test",
     "build": "pnpm --recursive build"
   }

@@ -15,6 +15,7 @@ node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+packages/contracts/generated/
 
 # Diğer
 .DS_Store

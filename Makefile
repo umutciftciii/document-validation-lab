@@ -17,7 +17,7 @@ lint: ## Biçim ve lint denetimi
 	uv run ruff check .
 	pnpm lint
 
-typecheck: ## Tip denetimi
+typecheck: ## Tip denetimi; TypeScript tiplerini sözleşmeden üretir
 	uv run mypy
 	pnpm typecheck
 
