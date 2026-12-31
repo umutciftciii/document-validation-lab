@@ -10,13 +10,17 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 import redis
+from docflow_contracts.types import DocumentText
 from docflow_core.queue import NAMESPACE, make_broker, send
 from docflow_core.seed import demo_id
 from docflow_worker import jobs
 from docflow_worker.dispatcher import ACTOR
+from docflow_worker.layers.extraction.mock import MockExtractor
+from docflow_worker.layers.validation.basic import BasicValidator
 from reportlab.pdfgen.canvas import Canvas
 
-from tests.samples.generate import generate
+from tests.samples.generate import Sample, generate
+from tests.samples.others import make_waybill
 
 from .client import PDF, A, Client
 from .conftest import Stack, eventually
@@ -37,6 +41,12 @@ def pdf(pages: int = 1, **options: Any) -> bytes:
 
 
 GOOD = pdf(2)
+VERSIONS = {
+    "ocr": "mock-1",
+    "classifier": "mock-1",
+    "extractor": "mock-1",
+    "validator": "basic-1",
+}
 
 
 @pytest.fixture
@@ -71,6 +81,35 @@ def job_row(admin: Admin, document: str) -> dict[str, Any]:
     return dict(zip([column.name for column in cursor.description], rows[0], strict=True))
 
 
+def stored(admin: Admin, document: str) -> dict[str, tuple[Any, ...]]:
+    rows = admin.execute(
+        "SELECT f.path, f.value, f.missing_reason, f.raw_value, f.page"
+        " FROM extracted_field f JOIN extraction e ON e.id = f.extraction_id"
+        " WHERE e.document_id = %s",
+        [document],
+    ).fetchall()
+    return {row[0]: row[1:] for row in rows}
+
+
+def expected(sample: Sample) -> dict[str, tuple[Any, ...]]:
+    cells = dict(sample.fields)
+    for index, row in enumerate(sample.rows):
+        cells |= {f"line_items[{index}].{name}": cell for name, cell in row.items()}
+    return {
+        path: (c.value, c.missing_reason, *((None, None) if c.value is None else (c.raw, c.page)))
+        for path, c in cells.items()
+    }
+
+
+def extraction(admin: Admin, document: str) -> tuple[list[str], dict[str, Any]]:
+    rows = admin.execute(
+        "SELECT reasons, raw_output FROM extraction WHERE document_id = %s", [document]
+    ).fetchall()
+    assert len(rows) == 1
+    reasons, raw = rows[0]
+    return reasons, raw
+
+
 def age_dispatch(admin: Admin, job_id: UUID) -> None:
     """Yeniden gönderim aralığını bekletmeden geçmiş sayar."""
     admin.execute(
@@ -100,12 +139,14 @@ def test_samples_are_processed(client: Client, admin: Admin) -> None:
     for sample, document in uploaded:
         body = finished(client, document)
         assert (body["status"], body["page_count"]) == ("needs_review", sample.pages), sample.name
-        # Çıkarım S1-3'te gelir: olmayan sonuç varmış gibi gösterilmez.
-        assert body["revision"] is None
+        assert (body["revision"], body["document_type"]) == (1, "invoice")
         job = body["latest_job"]
         assert (job["status"], job["stage"], job["error_code"]) == ("succeeded", None, None)
         assert job["started_at"] <= job["finished_at"]
-        assert job_row(admin, document)["runs"] == 1
+        row = job_row(admin, document)
+        assert row["runs"] == 1
+        assert row["versions"] == VERSIONS
+        assert stored(admin, document) == expected(sample)
 
 
 @pytest.mark.parametrize(
@@ -129,6 +170,40 @@ def test_bad_document_fails_once(
     assert (job["status"], job["error_code"]) == ("failed", expected)
     assert job["stage"] == "preprocessing"
     assert job_row(admin, document)["runs"] == 1
+
+
+def test_unknown_document_has_reasons_instead_of_values(client: Client, admin: Admin) -> None:
+    """Tanınmayan belgede hiçbir değer uydurulmaz."""
+    document = upload(client)
+    body = finished(client, document)
+    assert (body["status"], body["document_type"], body["revision"]) == (
+        "needs_review",
+        "invoice",
+        1,
+    )
+    fields = stored(admin, document)
+    assert len(fields) == 10
+    assert set(fields.values()) == {(None, "extraction_failed", None, None)}
+    reasons, raw = extraction(admin, document)
+    assert reasons == ["REVIEW_REQUIRED_BY_POLICY", "REQUIRED_FIELD_MISSING", "MOCK_EXTRACTOR"]
+    assert "TOTAL_MISMATCH" in raw["unchecked_rules"]
+    usage = admin.execute(
+        "SELECT pages, ocr_backend, extractor_backend FROM usage_event WHERE document_id = %s",
+        [document],
+    ).fetchall()
+    assert usage == [(2, "mock-1", "mock-1")]
+
+
+def test_other_document_type_is_not_extracted(client: Client, admin: Admin) -> None:
+    """T03."""
+    document = upload(client, make_waybill()[0])
+    body = finished(client, document)
+    assert (body["status"], body["document_type"]) == ("needs_review", "other")
+    assert stored(admin, document) == {}
+    assert extraction(admin, document)[0] == [
+        "REVIEW_REQUIRED_BY_POLICY",
+        "UNSUPPORTED_DOCUMENT_TYPE",
+    ]
 
 
 # --- Kayıp ve tekrar ---
@@ -270,16 +345,20 @@ def test_worker_without_lease_cannot_write(
         second = jobs.claim(app, demo_id(A), job_id)
         assert second is not None
         assert second.run == 2
+        schema_id, schema = jobs.load_schema(app, second)
+        empty = MockExtractor().extract(DocumentText(source="ocr", pages=[]), schema)
+        result = BasicValidator().validate(empty, schema)
+        outcome = jobs.Outcome(2, "invoice", schema_id, result, VERSIONS)
         for write in (
             lambda: jobs.enter_stage(app, first, "ocr", 1),
-            lambda: jobs.succeed(app, first, 1, {}),
+            lambda: jobs.succeed(app, first, outcome),
             lambda: jobs.fail(app, first, "INTERNAL_ERROR"),
             lambda: jobs.release(app, first, "INTERNAL_ERROR"),
         ):
             with pytest.raises(jobs.LostLease):
                 write()
         assert job_row(admin, document)["status"] == "running"
-        jobs.succeed(app, second, 2, {})
+        jobs.succeed(app, second, outcome)
         assert show(client, document)["status"] == "needs_review"
         assert jobs.claim(app, demo_id(A), job_id) is None  # biten iş yeniden başlamaz
     finally:

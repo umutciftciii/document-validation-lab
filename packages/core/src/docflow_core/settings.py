@@ -29,6 +29,10 @@ class Settings(QueueSettings):
     s3_bucket: str
     # Yalnızca http ile çalışan yerel ortamda kapatılır.
     cookie_secure: bool = True
+    # Gerçek uygulamalar S1-7 ölçümünden sonra eklenir; ücretli servis ayrıca onay ister.
+    ocr_backend: str = "mock"
+    classifier_backend: str = "mock"
+    extractor_backend: str = "mock"
 
 
 @lru_cache

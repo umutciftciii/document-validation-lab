@@ -9,9 +9,11 @@ WORKDIR /src
 COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
 COPY apps/worker/pyproject.toml apps/worker/
+COPY packages/contracts/pyproject.toml packages/contracts/
 COPY packages/core/pyproject.toml packages/core/
 ARG PACKAGE
 RUN uv sync --locked --no-dev --no-install-workspace --package "$PACKAGE"
+COPY packages/contracts packages/contracts
 COPY packages/core packages/core
 COPY apps/api apps/api
 COPY apps/worker apps/worker

@@ -1,0 +1,55 @@
+"""Katman arayüzleri. Uygulamalar birbirini içe aktarmaz; sırayı worker'daki pipeline kurar.
+
+`version`, sonucun hangi uygulamayla üretildiğini gösterir ve sonuçla birlikte saklanır.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import BinaryIO, Protocol
+
+from docflow_contracts.types import (
+    Classification,
+    DocumentSchema,
+    DocumentText,
+    Extraction,
+    ValidatedExtraction,
+)
+
+
+class ExtractionInvalid(Exception):
+    """Çıktı şemaya uymuyor. Eksik parça tahminle tamamlanmaz."""
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    """Ön denetimden geçmiş dosya. İçeriği yalnızca yalıtılmış süreçte ayrıştırılır."""
+
+    content: BinaryIO
+    mime_type: str
+    sha256: bytes
+    page_count: int
+
+
+class OcrAdapter(Protocol):
+    version: str
+
+    def read(self, file: SourceFile) -> DocumentText: ...
+
+
+class ClassifierAdapter(Protocol):
+    version: str
+
+    def classify(self, text: DocumentText) -> Classification: ...
+
+
+class ExtractorAdapter(Protocol):
+    version: str
+
+    def extract(self, text: DocumentText, schema: DocumentSchema) -> Extraction: ...
+
+
+class Validator(Protocol):
+    version: str
+
+    def validate(self, extraction: Extraction, schema: DocumentSchema) -> ValidatedExtraction: ...

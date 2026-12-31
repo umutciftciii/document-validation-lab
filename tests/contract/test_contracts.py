@@ -8,12 +8,14 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 import yaml
+from docflow_contracts import types
 from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
+from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = ROOT / "packages" / "contracts"
@@ -224,3 +226,23 @@ def test_data_model_document_uses_contract_enums() -> None:
     assert set(documented) == expected
     for name, values in documented.items():
         assert values == SCHEMAS[name]["enum"], name
+
+
+@pytest.mark.parametrize("name", ["ValueType", "EvidenceSource", "MissingReason", "ReasonCode"])
+def test_python_types_match_contract(name: str) -> None:
+    literals = get_args(getattr(types, name).__value__)
+    assert list(literals) == SCHEMAS[name]["enum"]
+
+
+@pytest.mark.parametrize(
+    "path", ["schemas/invoice.v1.json", "examples/schema-definition.waybill.json"]
+)
+def test_python_schema_reads_definitions(path: str) -> None:
+    definition = load(path)
+    model = types.DocumentSchema.model_validate(definition)
+    assert model.model_dump(exclude_unset=True) == definition
+    assert types.DocumentSchema.model_fields.keys() == (
+        SCHEMAS["DocumentSchemaDefinition"]["properties"].keys()
+    )
+    with pytest.raises(ValidationError):
+        types.DocumentSchema.model_validate(definition | {"x": 1})

@@ -6,6 +6,7 @@ requires-python = "==3.13.*"
 members = [
     "docflow",
     "docflow-api",
+    "docflow-contracts",
     "docflow-core",
     "docflow-worker",
 ]
@@ -403,6 +404,17 @@ requires-dist = [
 ]
 
 [[package]]
+name = "docflow-contracts"
+version = "0.2.0"
+source = { editable = "packages/contracts" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.12" }]
+
+[[package]]
 name = "docflow-core"
 version = "0.0.0"
 source = { editable = "packages/core" }
@@ -430,12 +442,14 @@ name = "docflow-worker"
 version = "0.0.0"
 source = { editable = "apps/worker" }
 dependencies = [
+    { name = "docflow-contracts" },
     { name = "docflow-core" },
     { name = "pypdfium2" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "docflow-contracts", editable = "packages/contracts" },
     { name = "docflow-core", editable = "packages/core" },
     { name = "pypdfium2", specifier = ">=5.16" },
 ]
