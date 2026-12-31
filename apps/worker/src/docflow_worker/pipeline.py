@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from io import BytesIO
 from tempfile import TemporaryFile
+from typing import BinaryIO
 from uuid import UUID
 
 import psycopg
 from docflow_contracts.layers import ExtractionInvalid, SourceFile
 from docflow_contracts.types import ValidatedExtraction
 from docflow_core.settings import Settings
-from docflow_core.storage import ObjectStore, StorageUnavailable
+from docflow_core.storage import ObjectStore, StorageUnavailable, page_key
 
 from docflow_worker import jobs
 from docflow_worker.backends import Layers
@@ -65,6 +67,16 @@ def execute(
         logger.info("iş tamamlandı", extra=extra)
 
 
+def render_pages(objects: ObjectStore, job: jobs.Job, content: BinaryIO) -> int:
+    """Sayfa görüntülerini depoya yazar. Yeniden çalışırsa aynı anahtarların üzerine yazar."""
+    with TemporaryFile() as output:
+        sizes = run_isolated(INSPECT, content, output, PREPROCESS_SECONDS)["pages"]
+        for number, size in enumerate(sizes, start=1):
+            body = BytesIO(output.read(size))
+            objects.put(page_key(job.tenant_id, job.document_id, number), body, "image/png")
+    return len(sizes)
+
+
 def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: jobs.Job) -> None:
     schema_id, schema = jobs.load_schema(connection, job)
     with TemporaryFile() as content:
@@ -76,7 +88,7 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
             digest.update(chunk)
         if digest.digest() != job.sha256:
             raise RuntimeError("depodaki dosya yüklenen dosya değil")
-        page_count = int(run_isolated(INSPECT, content, PREPROCESS_SECONDS)["page_count"])
+        page_count = render_pages(objects, job, content)
 
         jobs.enter_stage(connection, job, "ocr", LAYER_SECONDS)
         content.seek(0)

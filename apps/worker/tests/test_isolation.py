@@ -19,9 +19,22 @@ from reportlab.pdfgen.canvas import Canvas
 
 
 def isolated(content: bytes, command: tuple[str, ...] = INSPECT, timeout: float = 20) -> Any:
-    with TemporaryFile() as file:
+    with TemporaryFile() as file, TemporaryFile() as output:
         file.write(content)
-        return run_isolated(command, file, timeout)
+        return run_isolated(command, file, output, timeout)
+
+
+def pages(content: bytes) -> list[Image.Image]:
+    with TemporaryFile() as file, TemporaryFile() as output:
+        file.write(content)
+        sizes = run_isolated(INSPECT, file, output, 20)["pages"]
+        images: list[Image.Image] = [
+            Image.open(io.BytesIO(output.read(size)), formats=["PNG"]) for size in sizes
+        ]
+        assert output.read() == b""
+    for image in images:
+        image.load()
+    return images
 
 
 def code(content: bytes) -> str:
@@ -44,14 +57,18 @@ def pdf(pages: int = 1, **options: Any) -> bytes:
     return buffer.getvalue()
 
 
-def picture(kind: str) -> bytes:
+def encoded(image: Image.Image, kind: str, **options: Any) -> bytes:
     buffer = io.BytesIO()
-    Image.effect_noise((64, 48), 50).save(buffer, kind)
+    image.save(buffer, kind, **options)
     return buffer.getvalue()
 
 
+def picture(kind: str) -> bytes:
+    return encoded(Image.effect_noise((64, 48), 50), kind)
+
+
 @pytest.mark.parametrize(
-    ("content", "pages"),
+    ("content", "count"),
     [
         (pdf(), 1),
         (pdf(10), 10),
@@ -60,8 +77,110 @@ def picture(kind: str) -> bytes:
     ],
     ids=["pdf-1", "pdf-10", "png", "jpeg"],
 )
-def test_page_count(content: bytes, pages: int) -> None:
-    assert isolated(content) == {"page_count": pages}
+def test_page_count(content: bytes, count: int) -> None:
+    assert len(pages(content)) == count
+
+
+def test_pdf_pages_are_rendered_in_order() -> None:
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer, pagesize=(200, 400))
+    for color in ("red", "blue"):
+        canvas.setFillColor(color)
+        canvas.rect(0, 200, 200, 200, stroke=0, fill=1)  # üst yarı
+        canvas.showPage()
+    canvas.setPageRotation(90)
+    canvas.showPage()
+    canvas.save()
+    first, second, turned = pages(buffer.getvalue())
+    # Dosyada 400x200 ve 90° dönük duran sayfa dik görünür.
+    assert (first.size, turned.size) == ((800, 1600), (800, 1600))
+    assert [first.convert("RGB").getpixel((400, y)) for y in (100, 1500)] == [
+        (255, 0, 0),
+        (255, 255, 255),
+    ]
+    assert second.convert("RGB").getpixel((400, 100)) == (0, 0, 255)
+
+
+def test_form_values_are_visible() -> None:
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer, pagesize=(200, 200))
+    canvas.acroForm.textfield(
+        name="tutar", value="XXXXXXXX", x=20, y=80, width=160, height=30, borderWidth=0
+    )
+    canvas.showPage()
+    canvas.save()
+    (page,) = pages(buffer.getvalue())
+    assert min(page.convert("L").tobytes()) < 100
+
+
+def quadrants() -> Image.Image:
+    """Sol üstü kırmızı, geri kalanı beyaz."""
+    image = Image.new("RGB", (3000, 1500), "white")
+    image.paste("red", (0, 0, 1500, 750))
+    return image
+
+
+def red_corner(image: Image.Image) -> tuple[bool, bool]:
+    """Kırmızı bölge (sağda mı, altta mı)."""
+    width, height = image.size
+    image = image.convert("RGB")
+    for right in (False, True):
+        for low in (False, True):
+            x, y = width // 4 + right * width // 2, height // 4 + low * height // 2
+            red, green, _ = image.getpixel((x, y))  # type: ignore[misc]
+            if red > 200 and green < 60:
+                return right, low
+    raise AssertionError("kırmızı bölge yok")
+
+
+@pytest.mark.parametrize(
+    ("orientation", "size", "corner"),
+    [
+        (1, (1600, 800), (False, False)),
+        (3, (1600, 800), (True, True)),
+        (6, (800, 1600), (True, False)),
+        (8, (800, 1600), (False, True)),
+    ],
+)
+def test_photo_is_upright_and_scaled(
+    orientation: int, size: tuple[int, int], corner: tuple[bool, bool]
+) -> None:
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    (page,) = pages(encoded(quadrants(), "JPEG", exif=exif))
+    assert (page.size, red_corner(page)) == (size, corner)
+
+
+@pytest.mark.parametrize("mode", ["L", "CMYK"])
+def test_other_jpeg_colors(mode: str) -> None:
+    (page,) = pages(encoded(Image.new("RGB", (40, 20), "white").convert(mode), "JPEG"))
+    assert page.size == (40, 20)
+    assert min(page.convert("L").tobytes()) > 240
+
+
+@pytest.mark.parametrize("mode", ["1", "L", "P", "LA", "RGB", "RGBA", "I;16"])
+def test_png_keeps_pixels_and_loses_metadata(mode: str) -> None:
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("Yazar", "gizli")
+    source = Image.effect_noise((64, 48), 50).convert(mode)
+    content = encoded(source, "PNG", pnginfo=info)
+    assert b"gizli" in content
+    (page,) = pages(content)
+    assert (page.mode, page.tobytes()) == (source.mode, source.tobytes())
+    assert "Yazar" not in page.info
+
+
+def test_output_is_limited() -> None:
+    source = (
+        "import sys\n"
+        "from docflow_worker.inspect_file import OUTPUT_BYTES, limit_resources\n"
+        "limit_resources()\n"
+        "sys.stdout.buffer.write(b'{}\\n' + bytes(OUTPUT_BYTES))\n"
+    )
+    with pytest.raises(DocumentError, match="DOCUMENT_REJECTED"):
+        isolated(b"x", script(source))
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from typing import Any, BinaryIO
+from uuid import UUID
 
 import boto3
 from botocore.config import Config
@@ -29,6 +30,14 @@ def make_client(settings: Settings, *, timeout: float = 10, attempts: int = 3) -
             proxies={},
         ),
     )
+
+
+def original_key(tenant_id: UUID, document_id: UUID) -> str:
+    return f"{tenant_id}/{document_id}/original"
+
+
+def page_key(tenant_id: UUID, document_id: UUID, page: int) -> str:
+    return f"{tenant_id}/{document_id}/pages/{page}.png"
 
 
 class StorageUnavailable(Exception):

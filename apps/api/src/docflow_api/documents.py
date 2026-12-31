@@ -14,7 +14,7 @@ from typing import Annotated, Any, BinaryIO, Literal
 from uuid import UUID, uuid4
 
 import psycopg
-from docflow_core.storage import ObjectStore, StorageUnavailable
+from docflow_core.storage import ObjectStore, StorageUnavailable, original_key
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
@@ -291,7 +291,7 @@ def store(
     accepted: DocumentAccepted,
 ) -> DocumentAccepted | None:
     """Önce nesne, sonra kayıt yazılır: kaydı olan her belgenin dosyası vardır."""
-    object_key = f"{principal.tenant_id}/{accepted.document_id}/original"
+    object_key = original_key(principal.tenant_id, accepted.document_id)
     try:
         objects.put(object_key, upload.file, upload.mime_type)
         previous = record(principal, upload, key, accepted, object_key)
@@ -342,22 +342,27 @@ def list_documents(
     return page.page(rows)
 
 
-@router.get("/{document_id}")
-def get_document(document_id: UUID, principal: Reader) -> Document:
-    with principal.transaction() as connection:
-        state = connection.execute(
-            "SELECT deleted_at IS NOT NULL OR expires_at <= now() FROM document WHERE id = %s",
-            [document_id],
-        ).fetchone()
-        if state is None:
-            raise not_found()
-        if state[0]:
-            raise ApiError(410, "DOCUMENT_GONE", "Belge silindi veya saklama süresi doldu.")
-        document = (
-            connection.cursor(row_factory=class_row(Document))
-            .execute(SELECT + " WHERE id = %s", [document_id])
-            .fetchone()
-        )
+def require_document(connection: Connection, document_id: UUID) -> Document:
+    """Belgeye bağlı her uç buradan geçer: yok veya başkasının ise 404, silinmişse 410."""
+    state = connection.execute(
+        "SELECT deleted_at IS NOT NULL OR expires_at <= now() FROM document WHERE id = %s",
+        [document_id],
+    ).fetchone()
+    if state is None:
+        raise not_found()
+    if state[0]:
+        raise ApiError(410, "DOCUMENT_GONE", "Belge silindi veya saklama süresi doldu.")
+    document = (
+        connection.cursor(row_factory=class_row(Document))
+        .execute(SELECT + " WHERE id = %s", [document_id])
+        .fetchone()
+    )
     if document is None:
         raise not_found()
     return document
+
+
+@router.get("/{document_id}")
+def get_document(document_id: UUID, principal: Reader) -> Document:
+    with principal.transaction() as connection:
+        return require_document(connection, document_id)

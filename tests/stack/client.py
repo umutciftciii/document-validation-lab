@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -11,6 +13,7 @@ import redis
 import yaml
 from docflow_core.seed import TENANTS, demo_id
 from jsonschema import Draft202012Validator, FormatChecker
+from reportlab.pdfgen.canvas import Canvas
 
 if TYPE_CHECKING:
     from .conftest import Stack
@@ -32,6 +35,7 @@ class Client:
             base_url=f"http://127.0.0.1:{stack.values['API_PORT']}", timeout=15, trust_env=False
         )
         self.sessions: dict[tuple[str, str], dict[str, str]] = {}
+        self.results: dict[str, str] = {}
 
     def call(
         self, method: str, path: str, headers: dict[str, str] | None = None, body: Any = None
@@ -64,6 +68,21 @@ class Client:
         identifier: str = response.json()["document_id"]
         return identifier
 
+    def processed(self, tenant: str) -> str:
+        """Sonucu hazır belge; tenant başına bir kez üretilir."""
+        if tenant not in self.results:
+            headers = self.session(tenant)
+            response = self.upload(headers, readable_pdf(), tenant=tenant)
+            path = f"/v1/documents/{response.json()['document_id']}"
+            for _ in range(200):
+                if self.call("GET", path, headers).json()["status"] == "needs_review":
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("belge işlenmedi")
+            self.results[tenant] = path.rpartition("/")[2]
+        return self.results[tenant]
+
     def login(self, email: str, password: str | None = None, **extra: str) -> httpx2.Response:
         password = password or self.stack.values["DOCFLOW_DEMO_PASSWORD"]
         body = {"email": email, "password": password, **extra}
@@ -91,6 +110,16 @@ class Client:
         return response.json()["api_key"]["id"], {"X-API-Key": response.json()["secret"]}
 
 
+def readable_pdf(pages: int = 1, **options: Any) -> bytes:
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer, **options)
+    for _ in range(pages):
+        canvas.drawString(72, 72, "sentetik")
+        canvas.showPage()
+    canvas.save()
+    return buffer.getvalue()
+
+
 def email(tenant: str, role: str) -> str:
     return f"{role}@{tenant.lower().replace(' ', '-')}.example"
 
@@ -110,6 +139,11 @@ def assert_matches_contract(response: httpx2.Response, operation: dict[str, Any]
     content = operation["responses"][str(response.status_code)].get("content")
     if content is None:
         assert response.content == b""
+        return
+    if "image/png" in content:
+        assert response.headers["Content-Type"] == "image/png"
+        assert response.headers["Cache-Control"] == "private, no-store"
+        assert response.content.startswith(b"\x89PNG")
         return
     schema = {**content["application/json"]["schema"], "components": SPEC["components"]}
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(response.json())
