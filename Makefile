@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint typecheck test build secrets audit security check format
+.PHONY: help setup lint typecheck test build secrets audit security check format up down stack-test
 
 help: ## Komutları listele
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
@@ -24,6 +24,16 @@ typecheck: ## Tip denetimi; TypeScript tiplerini sözleşmeden üretir
 test: ## Birim ve sözleşme testleri
 	uv run pytest
 	pnpm test
+
+up: ## Yerel ortamı aç (http://localhost:3000, http://localhost:8000/readyz)
+	python3 scripts/dev_env.py
+	docker compose up --build --detach --wait
+
+down: ## Yerel ortamı kapat; veriler birimlerde kalır
+	docker compose down
+
+stack-test: ## Compose testleri; geçici ayrı ortam açar, sonunda siler
+	uv run pytest -m stack tests/stack
 
 build: ## Web derlemesi
 	pnpm build

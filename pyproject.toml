@@ -7,6 +7,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+  "httpx2",
   "jsonschema[format-nongpl]>=4.26",
   "mypy>=1.18",
   "openapi-spec-validator>=0.7",
@@ -40,13 +41,20 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
+untyped_calls_exclude = ["dramatiq"] # tiplerini kısmen bildiriyor
+plugins = ["pydantic.mypy"]
 explicit_package_bases = true
 mypy_path = ["apps/api/src", "apps/worker/src", "packages/core/src"]
 files = ["apps", "packages", "scripts", "tests"]
 exclude = ["node_modules", "\\.next"]
 
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
-addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+markers = ["stack: çalışan Compose ortamı ister (make stack-test)"]
+addopts = "-m 'not stack' -ra --strict-markers --strict-config --import-mode=importlib"
 testpaths = ["apps", "packages", "tests"]
 norecursedirs = ["node_modules", ".next", ".venv"]
 filterwarnings = ["error"]
