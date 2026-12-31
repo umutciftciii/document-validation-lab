@@ -8,74 +8,19 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
 import pytest
-import redis
-import yaml
 from docflow_core.passwords import hash_password
-from docflow_core.seed import ROLES, TENANTS, demo_id
-from jsonschema import Draft202012Validator, FormatChecker
+from docflow_core.seed import ROLES, demo_id
 
+from .client import KEY_BODY, SPEC, A, B, Client, assert_matches_contract, code, email, reset_limits
 from .conftest import Stack
 
 pytestmark = pytest.mark.stack
-
-CONTRACTS = Path(__file__).resolve().parents[2] / "packages" / "contracts"
-SPEC: dict[str, Any] = yaml.safe_load((CONTRACTS / "openapi.yaml").read_text(encoding="utf-8"))
-A, B = TENANTS
-KEY_BODY = {"name": "test", "scopes": ["flows:read"]}
-
-
-class Client:
-    """API istemcisi; kimlik bilgisi açıkça verilir."""
-
-    def __init__(self, stack: Stack) -> None:
-        self.stack = stack
-        self.http = httpx2.Client(
-            base_url=f"http://127.0.0.1:{stack.values['API_PORT']}", timeout=15, trust_env=False
-        )
-        self.sessions: dict[tuple[str, str], dict[str, str]] = {}
-
-    def call(
-        self, method: str, path: str, headers: dict[str, str] | None = None, body: Any = None
-    ) -> httpx2.Response:
-        self.http.cookies.clear()
-        return self.http.request(method, path, headers=headers, json=body)
-
-    def login(self, email: str, password: str | None = None, **extra: str) -> httpx2.Response:
-        password = password or self.stack.values["DOCFLOW_DEMO_PASSWORD"]
-        body = {"email": email, "password": password, **extra}
-        return self.call("POST", "/v1/auth/login", body=body)
-
-    def new_session(self, tenant: str, role: str) -> dict[str, str]:
-        response = self.login(email(tenant, role))
-        assert response.status_code == 200, response.text
-        return {
-            "Cookie": f"docflow_session={response.cookies['docflow_session']}",
-            "X-CSRF-Token": response.json()["csrf_token"],
-        }
-
-    def session(self, tenant: str, role: str = "owner") -> dict[str, str]:
-        key = (tenant, role)
-        if key not in self.sessions:
-            self.sessions[key] = self.new_session(tenant, role)
-        return self.sessions[key]
-
-    def api_key(self, tenant: str, **extra: Any) -> tuple[str, dict[str, str]]:
-        response = self.call(
-            "POST", "/v1/api-keys", self.session(tenant), {**KEY_BODY, "name": tenant, **extra}
-        )
-        assert response.status_code == 201, response.text
-        return response.json()["api_key"]["id"], {"X-API-Key": response.json()["secret"]}
-
-
-def email(tenant: str, role: str) -> str:
-    return f"{role}@{tenant.lower().replace(' ', '-')}.example"
 
 
 @dataclass(frozen=True)
@@ -86,6 +31,7 @@ class Case:
     body: Any = None
     target: Callable[[Client, str], str] | None = None
     ends_session: bool = False
+    upload: bool = False
 
 
 CASES = {
@@ -94,38 +40,26 @@ CASES = {
     ("GET", "/v1/api-keys"): Case(200),
     ("POST", "/v1/api-keys"): Case(201, body=KEY_BODY),
     ("DELETE", "/v1/api-keys/{api_key_id}"): Case(204, target=lambda c, t: c.api_key(t)[0]),
+    ("GET", "/v1/documents"): Case(200),
+    ("POST", "/v1/documents"): Case(202, upload=True),
+    ("GET", "/v1/documents/{document_id}"): Case(200, target=lambda c, t: c.document(t)),
     ("GET", "/v1/flows"): Case(200),
     ("GET", "/v1/flows/{flow_id}"): Case(200, target=lambda c, t: str(demo_id(t, "flow"))),
+}
+# apps/api/tests/test_access.py ile aynı; S1-4 ile boşalır.
+PENDING = {
+    ("GET", "/v1/documents/{document_id}/result"),
+    ("GET", "/v1/documents/{document_id}/pages/{page}"),
 }
 OPERATIONS = {
     (method.upper(), path): operation
     for path, item in SPEC["paths"].items()
     for method, operation in item.items()
-    if operation["x-sprint"] == 0 and operation.get("security") != []
+    if operation["x-sprint"] <= 1
+    and operation.get("security") != []
+    and (method.upper(), path) not in PENDING
 }
 every_operation = pytest.mark.parametrize("key", OPERATIONS, ids=lambda k: f"{k[0]} {k[1]}")
-
-
-@pytest.fixture(scope="module")
-def client(stack: Stack) -> Iterator[Client]:
-    client = Client(stack)
-    yield client
-    client.http.close()
-    reset_limits(stack)
-
-
-@pytest.fixture(scope="module")
-def admin(stack: Stack) -> Iterator[psycopg.Connection[Any]]:
-    url = stack.database_url("postgres", "POSTGRES_PASSWORD")
-    with psycopg.connect(url, autocommit=True) as connection:
-        yield connection
-
-
-def reset_limits(stack: Stack) -> None:
-    with redis.Redis.from_url(stack.settings.queue_url.get_secret_value()) as valkey:
-        keys = valkey.keys("docflow:login:*")
-        if keys:
-            valkey.delete(*keys)
 
 
 def run(
@@ -134,23 +68,12 @@ def run(
     method, template = key
     case = CASES[key]
     path = template
+    if case.upload:
+        return client.upload(headers, tenant=tenant)
     if case.target is not None:
         start, _, rest = template.partition("{")
         path = start + case.target(client, tenant) + rest.partition("}")[2]
     return client.call(method, path, headers, case.body)
-
-
-def code(response: httpx2.Response) -> tuple[int, str]:
-    return response.status_code, response.json()["code"]
-
-
-def assert_matches_contract(response: httpx2.Response, operation: dict[str, Any]) -> None:
-    content = operation["responses"][str(response.status_code)].get("content")
-    if content is None:
-        assert response.content == b""
-        return
-    schema = {**content["application/json"]["schema"], "components": SPEC["components"]}
-    Draft202012Validator(schema, format_checker=FormatChecker()).validate(response.json())
 
 
 # --- Her uç için ---
@@ -223,8 +146,13 @@ def test_other_tenants_records_are_hidden(client: Client, key: tuple[str, str]) 
             assert run(client, key, headers, tenant=A).status_code == CASES[key].success
             random = client.call(key[0], f"{key[1].partition('{')[0]}{uuid4()}", headers)
             assert code(random) == (404, "NOT_FOUND")
+    elif CASES[key].upload:
+        for headers in credentials:
+            assert code(client.upload(headers, tenant=B)) == (404, "NOT_FOUND")
     elif key[0] == "GET" and "items" in run(client, key, credentials[0]).json():
         client.api_key(B)
+        client.document(A)
+        client.document(B)
         seen = [
             {item["id"] for item in run(client, key, headers).json()["items"]}
             for headers in (*credentials, client.session(B))

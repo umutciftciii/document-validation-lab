@@ -16,12 +16,14 @@ from docflow_core.health import (
 )
 from docflow_core.logs import configure_logging
 from docflow_core.settings import Settings, get_settings
+from docflow_core.storage import ObjectStore
 from fastapi import FastAPI, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-from docflow_api import api_keys, auth, errors, flows
+from docflow_api import api_keys, auth, documents, errors, flows
 from docflow_api.access_log import AccessLogMiddleware
+from docflow_api.body_limit import BodyLimitMiddleware
 from docflow_api.rate_limit import LoginLimiter
 
 # Kuyruk kapalıyken belge kabul edilebilir: outbox bekler (ADR-009). Bu yüzden zorunlu değildir.
@@ -61,11 +63,14 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="DocFlow AI", openapi_url=None, lifespan=lifespan)
     app.state.pool = pool
     app.state.login_limiter = LoginLimiter(settings)
+    app.state.object_store = ObjectStore(settings)
+    app.add_middleware(BodyLimitMiddleware, limits={"/v1/documents": documents.MAX_BODY_BYTES})
     app.add_middleware(AccessLogMiddleware)
     errors.install(app)
     app.include_router(auth.make_router(settings))
     app.include_router(api_keys.router)
     app.include_router(flows.router)
+    app.include_router(documents.router)
 
     @app.get("/healthz")
     def healthz() -> Health:

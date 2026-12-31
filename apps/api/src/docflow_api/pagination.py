@@ -40,7 +40,7 @@ class PageRequest:
 
     @property
     def parameters(self) -> dict[str, Any]:
-        """`PAGE` parçasının değerleri. Devamı olup olmadığı fazladan bir satırla anlaşılır."""
+        """`page_sql` parçasının değerleri. Devamı olup olmadığı fazladan bir satırla anlaşılır."""
         created_at, identifier = self.after or (None, None)
         return {"after": created_at, "after_id": identifier, "count": self.limit + 1}
 
@@ -53,7 +53,8 @@ class PageRequest:
         return Page(items=items, next_cursor=cursor)
 
 
-PAGE = (
-    " WHERE (%(after)s::timestamptz IS NULL OR (created_at, id) < (%(after)s, %(after_id)s::uuid))"
-    " ORDER BY created_at DESC, id DESC LIMIT %(count)s"
-)
+def page_sql(*conditions: str) -> str:
+    """Koşullar sabit SQL parçalarıdır; değerler parametreyle verilir."""
+    after = "(%(after)s::timestamptz IS NULL OR (created_at, id) < (%(after)s, %(after_id)s::uuid))"
+    where = " AND ".join([*conditions, after])
+    return f" WHERE {where} ORDER BY created_at DESC, id DESC LIMIT %(count)s"

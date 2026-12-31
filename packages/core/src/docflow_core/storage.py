@@ -5,11 +5,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, BinaryIO
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from docflow_core.settings import Settings, get_settings
 
@@ -29,6 +29,31 @@ def make_client(settings: Settings, *, timeout: float = 10, attempts: int = 3) -
             proxies={},
         ),
     )
+
+
+class StorageUnavailable(Exception):
+    """Nesne deposu isteği tamamlayamadı."""
+
+
+class ObjectStore:
+    """Uygulamanın gördüğü depo arayüzü. İstemci iş parçacıkları arasında paylaşılabilir."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.client = make_client(settings)
+        self.bucket = settings.s3_bucket
+
+    def put(self, key: str, body: BinaryIO, mime_type: str) -> None:
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=mime_type)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUnavailable from error
+
+    def delete(self, key: str) -> None:
+        """Olmayan anahtarı silmek hata değildir."""
+        try:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUnavailable from error
 
 
 def ensure_bucket(client: Any, bucket: str) -> None:
