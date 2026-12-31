@@ -1,0 +1,5 @@
+{
+  "code": "IDEMPOTENCY_KEY_REUSED",
+  "message": "Bu Idempotency-Key farklı bir içerikle kullanılmış.",
+  "request_id": "req_01"
+}

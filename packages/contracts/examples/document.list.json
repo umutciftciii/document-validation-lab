@@ -1,0 +1,74 @@
+{
+  "items": [
+    {
+      "id": "0b9f2a3e-6c1d-4e57-9a80-3f2b7c5d1e00",
+      "flow_id": "c3a1e5d7-2b4f-4c68-9d0e-7f6a5b4c3d22",
+      "filename": "ornek-fatura.pdf",
+      "mime_type": "application/pdf",
+      "byte_size": 48213,
+      "page_count": 1,
+      "status": "needs_review",
+      "document_type": "invoice",
+      "revision": 1,
+      "latest_job": {
+        "id": "5d7c1f42-8a3b-4b6e-8f19-2c4d6e8a0b11",
+        "attempt": 1,
+        "status": "succeeded",
+        "stage": null,
+        "error_code": null,
+        "started_at": "2027-01-04T09:15:03Z",
+        "finished_at": "2027-01-04T09:15:12Z"
+      },
+      "created_at": "2027-01-04T09:15:02Z",
+      "updated_at": "2027-01-04T09:15:12Z",
+      "expires_at": "2027-02-03T09:15:02Z"
+    },
+    {
+      "id": "0b9f2a3e-6c1d-4e57-9a80-3f2b7c5d1e00",
+      "flow_id": "c3a1e5d7-2b4f-4c68-9d0e-7f6a5b4c3d22",
+      "filename": "ornek-fatura.pdf",
+      "mime_type": "application/pdf",
+      "byte_size": 48213,
+      "page_count": 1,
+      "status": "processing",
+      "document_type": null,
+      "revision": null,
+      "latest_job": {
+        "id": "5d7c1f42-8a3b-4b6e-8f19-2c4d6e8a0b11",
+        "attempt": 1,
+        "status": "running",
+        "stage": "ocr",
+        "error_code": null,
+        "started_at": "2027-01-04T09:15:03Z",
+        "finished_at": null
+      },
+      "created_at": "2027-01-04T09:15:02Z",
+      "updated_at": "2027-01-04T09:15:12Z",
+      "expires_at": "2027-02-03T09:15:02Z"
+    },
+    {
+      "id": "0b9f2a3e-6c1d-4e57-9a80-3f2b7c5d1e00",
+      "flow_id": "c3a1e5d7-2b4f-4c68-9d0e-7f6a5b4c3d22",
+      "filename": "ornek-fatura.pdf",
+      "mime_type": "application/pdf",
+      "byte_size": 48213,
+      "page_count": 1,
+      "status": "failed",
+      "document_type": null,
+      "revision": null,
+      "latest_job": {
+        "id": "5d7c1f42-8a3b-4b6e-8f19-2c4d6e8a0b11",
+        "attempt": 1,
+        "status": "failed",
+        "stage": "preprocessing",
+        "error_code": "DOCUMENT_ENCRYPTED",
+        "started_at": "2027-01-04T09:15:03Z",
+        "finished_at": "2027-01-04T09:15:05Z"
+      },
+      "created_at": "2027-01-04T09:15:02Z",
+      "updated_at": "2027-01-04T09:15:12Z",
+      "expires_at": "2027-02-03T09:15:02Z"
+    }
+  ],
+  "next_cursor": null
+}

@@ -1,0 +1,15 @@
+{
+  "action": "approve",
+  "expected_revision": 1,
+  "reason": "Toplam belgeye göre düzeltildi",
+  "changes": [
+    {
+      "path": "total",
+      "value": "1200.00"
+    },
+    {
+      "path": "line_items[1].quantity",
+      "value": "1"
+    }
+  ]
+}

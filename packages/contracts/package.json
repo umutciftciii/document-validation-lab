@@ -1,0 +1,20 @@
+{
+  "name": "@docflow/contracts",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "types": "./generated/index.ts",
+  "exports": {
+    ".": {
+      "types": "./generated/index.ts"
+    }
+  },
+  "scripts": {
+    "generate": "openapi-ts --input openapi.yaml --output generated --plugins @hey-api/typescript",
+    "typecheck": "tsc --noEmit --strict --module esnext --moduleResolution bundler generated/index.ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "typescript": "5.9.3"
+  }
+}

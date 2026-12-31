@@ -1,0 +1,1402 @@
+openapi: 3.1.0
+info:
+  title: DocFlow AI API
+  version: 0.2.0
+  description: |
+    DocFlow AI'ın kendi API sözleşmesidir; Base64.ai API'si değildir.
+
+    - `x-sprint`: ucun kodlanacağı sprint. Sözleşmede olması, ucun çalıştığı anlamına gelmez.
+    - `x-scope`: API anahtarında gereken kapsam. `null` ise uç yalnızca oturumla kullanılır.
+    - `x-roles`: oturumla erişebilen roller.
+    - Başka tenant'a ait kayıt her zaman 404 döner.
+    - Zaman damgaları UTC ve ISO-8601, ondalık sayılar metin olarak taşınır.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:8000
+    description: Yerel geliştirme
+security:
+  - ApiKeyAuth: []
+  - SessionCookie: []
+tags:
+  - name: Auth
+    description: Oturum
+  - name: ApiKeys
+    description: API anahtarları
+  - name: Flows
+    description: Belge işleme ayarları
+  - name: Schemas
+    description: Sürümlü çıkarım şemaları
+  - name: Documents
+    description: Belge, işlem ve sonuç
+  - name: Reviews
+    description: İnsan incelemesi
+  - name: Webhooks
+    description: Olay bildirimleri
+  - name: Admin
+    description: Denetim kaydı ve kullanım
+
+paths:
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Oturum aç
+      x-sprint: 0
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: Oturum açıldı. HttpOnly çerez ve CSRF belirteci döner.
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Session'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Oturumu kapat
+      x-sprint: 0
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Oturum kapatıldı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: Oturumdaki kullanıcı ve tenant
+      x-sprint: 0
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      responses:
+        '200':
+          description: Oturum bilgisi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Session'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /v1/api-keys:
+    get:
+      tags: [ApiKeys]
+      operationId: listApiKeys
+      summary: API anahtarlarını listele
+      x-sprint: 0
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Anahtarlar. Gizli değer dönmez.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/ApiKey'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [ApiKeys]
+      operationId: createApiKey
+      summary: API anahtarı oluştur
+      x-sprint: 0
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, scopes]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 120}
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: {$ref: '#/components/schemas/ApiScope'}
+                expires_at: {type: [string, 'null'], format: date-time}
+      responses:
+        '201':
+          description: Anahtar oluşturuldu. `secret` yalnızca bu yanıtta görünür.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [api_key, secret]
+                properties:
+                  api_key: {$ref: '#/components/schemas/ApiKey'}
+                  secret: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/api-keys/{api_key_id}:
+    delete:
+      tags: [ApiKeys]
+      operationId: revokeApiKey
+      summary: API anahtarını iptal et
+      x-sprint: 0
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: api_key_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Anahtar iptal edildi}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /v1/flows:
+    get:
+      tags: [Flows]
+      operationId: listFlows
+      summary: Flow listesi
+      x-sprint: 1
+      x-scope: flows:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Flow listesi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Flow'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Flows]
+      operationId: createFlow
+      summary: Flow oluştur
+      x-sprint: 2
+      x-scope: flows:write
+      x-roles: [owner, admin]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FlowCreate'}
+      responses:
+        '201':
+          description: Flow oluşturuldu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Flow'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/flows/{flow_id}:
+    get:
+      tags: [Flows]
+      operationId: getFlow
+      summary: Flow ayrıntısı
+      x-sprint: 1
+      x-scope: flows:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/FlowId'
+      responses:
+        '200':
+          description: Flow
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Flow'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Flows]
+      operationId: updateFlow
+      summary: Flow ayarlarını değiştir
+      x-sprint: 2
+      x-scope: flows:write
+      x-roles: [owner, admin]
+      parameters:
+        - $ref: '#/components/parameters/FlowId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FlowUpdate'}
+      responses:
+        '200':
+          description: Güncel Flow
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Flow'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+
+  /v1/schemas:
+    get:
+      tags: [Schemas]
+      operationId: listSchemaVersions
+      summary: Çıkarım şeması sürümlerini listele
+      x-sprint: 2
+      x-scope: schemas:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Şema sürümleri
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/SchemaVersion'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Schemas]
+      operationId: createSchemaVersion
+      summary: Yeni şema sürümü taslağı oluştur
+      x-sprint: 2
+      x-scope: schemas:write
+      x-roles: [owner, admin]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [definition]
+              properties:
+                definition: {$ref: '#/components/schemas/DocumentSchemaDefinition'}
+      responses:
+        '201':
+          description: Taslak oluşturuldu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SchemaVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/schemas/{schema_version_id}/publish:
+    post:
+      tags: [Schemas]
+      operationId: publishSchemaVersion
+      summary: Şema sürümünü yayınla. Yayınlanan sürüm değişmez.
+      x-sprint: 2
+      x-scope: schemas:write
+      x-roles: [owner, admin]
+      parameters:
+        - name: schema_version_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Yayınlandı
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SchemaVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /v1/documents:
+    get:
+      tags: [Documents]
+      operationId: listDocuments
+      summary: Belgeleri listele (en yeni önce)
+      x-sprint: 1
+      x-scope: documents:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          description: Birden çok kez verilebilir. İnceleme kuyruğu `status=needs_review` ile alınır.
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/DocumentStatus'}
+        - name: flow_id
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Belge listesi. Silinen belgeler listelenmez.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Document'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+    post:
+      tags: [Documents]
+      operationId: createDocument
+      summary: Belge yükle ve işlem başlat
+      x-sprint: 1
+      x-scope: documents:write
+      x-roles: [owner, admin, reviewer, developer]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: |
+            Aynı anahtar ve aynı içerik ilk yanıtı döndürür, yeni iş açmaz.
+            Aynı anahtar farklı içerikle gelirse 409 `IDEMPOTENCY_KEY_REUSED` döner. Kayıt 24 saat saklanır.
+          schema: {type: string, minLength: 8, maxLength: 128}
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, flow_id]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF, JPEG veya PNG. En fazla 15 MB ve 10 sayfa.
+                flow_id: {type: string, format: uuid}
+      responses:
+        '202':
+          description: İş kuyruğa alındı
+          headers:
+            Idempotent-Replayed:
+              description: Yanıt önceki istekten geldiyse `true`
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentAccepted'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /v1/documents/{document_id}:
+    get:
+      tags: [Documents]
+      operationId: getDocument
+      summary: Belge ve son işlem durumu
+      x-sprint: 1
+      x-scope: documents:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Belge
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Document'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410': {$ref: '#/components/responses/Gone'}
+    delete:
+      tags: [Documents]
+      operationId: deleteDocument
+      summary: Belgeyi ve çıkarılan veriyi sil
+      x-sprint: 3
+      x-scope: documents:write
+      x-roles: [owner, admin]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202': {description: Silme başladı. Belge hemen erişime kapanır.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410': {$ref: '#/components/responses/Gone'}
+  /v1/documents/{document_id}/result:
+    get:
+      tags: [Documents]
+      operationId: getDocumentResult
+      summary: Çıkarılan alanların son revizyonu
+      x-sprint: 1
+      x-scope: results:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Sonuç
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExtractionResult'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: İşlem bitmedi veya başarısız oldu (`RESULT_NOT_READY`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410': {$ref: '#/components/responses/Gone'}
+  /v1/documents/{document_id}/pages/{page}:
+    get:
+      tags: [Documents]
+      operationId: getDocumentPage
+      summary: Sayfanın sunucuda üretilen PNG önizlemesi
+      x-sprint: 1
+      x-scope: documents:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - name: page
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1, maximum: 10}
+      responses:
+        '200':
+          description: Sayfa görüntüsü
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+  /v1/documents/{document_id}/retry:
+    post:
+      tags: [Documents]
+      operationId: retryDocument
+      summary: Başarısız belge için yeni deneme aç
+      x-sprint: 2
+      x-scope: documents:write
+      x-roles: [owner, admin, reviewer, developer]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Yeni deneme kuyruğa alındı
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentAccepted'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+
+  /v1/reviews/{document_id}:
+    patch:
+      tags: [Reviews]
+      operationId: reviewDocument
+      summary: Alanları düzelt veya karar ver
+      description: |
+        `save` ve değişiklik içeren `approve` yeni bir revizyon oluşturur. `expected_revision` son
+        revizyondan farklıysa 409 `REVISION_CONFLICT` döner ve hiçbir şey yazılmaz.
+      x-sprint: 2
+      x-scope: reviews:write
+      x-roles: [owner, admin, reviewer]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewRequest'}
+      responses:
+        '200':
+          description: Son revizyon
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExtractionResult'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/reviews/{document_id}/changes:
+    get:
+      tags: [Reviews]
+      operationId: listReviewChanges
+      summary: Alan değişikliklerinin geçmişi
+      x-sprint: 2
+      x-scope: results:read
+      x-roles: [owner, admin, reviewer, viewer]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Değişiklikler (en yeni önce)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/ReviewChange'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410': {$ref: '#/components/responses/Gone'}
+
+  /v1/webhooks:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhooks
+      summary: Webhook hedeflerini listele
+      x-sprint: 2
+      x-scope: webhooks:manage
+      x-roles: [owner, admin, developer]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Webhook hedefleri
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Webhook'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Webhooks]
+      operationId: createWebhook
+      summary: Webhook hedefi ekle
+      x-sprint: 2
+      x-scope: webhooks:manage
+      x-roles: [owner, admin, developer]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url, subscribed_events]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  pattern: '^https://'
+                  maxLength: 2048
+                subscribed_events:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: {$ref: '#/components/schemas/WebhookEventType'}
+      responses:
+        '201':
+          description: Hedef eklendi. `secret` yalnızca bu yanıtta görünür.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [webhook, secret]
+                properties:
+                  webhook: {$ref: '#/components/schemas/Webhook'}
+                  secret: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/webhooks/{webhook_id}:
+    delete:
+      tags: [Webhooks]
+      operationId: deleteWebhook
+      summary: Webhook hedefini kaldır
+      x-sprint: 2
+      x-scope: webhooks:manage
+      x-roles: [owner, admin, developer]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Kaldırıldı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/webhooks/{webhook_id}/deliveries:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookDeliveries
+      summary: Teslimat denemeleri
+      x-sprint: 2
+      x-scope: webhooks:manage
+      x-roles: [owner, admin, developer]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Denemeler (en yeni önce)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/WebhookDelivery'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /v1/audit-events:
+    get:
+      tags: [Admin]
+      operationId: listAuditEvents
+      summary: Denetim kaydı
+      x-sprint: 2
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Kayıtlar (en yeni önce). Belge içeriği barındırmaz.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/AuditEvent'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/usage:
+    get:
+      tags: [Admin]
+      operationId: getUsage
+      summary: Dönemlik kullanım sayaçları
+      x-sprint: 3
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Kullanım
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Usage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+
+webhooks:
+  documentEvent:
+    post:
+      operationId: receiveDocumentEvent
+      summary: Müşterinin sunucusuna gönderilen belge olayı
+      x-sprint: 2
+      security: []
+      parameters:
+        - name: X-DocFlow-Event-Id
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+        - name: X-DocFlow-Timestamp
+          in: header
+          required: true
+          description: Unix saniyesi. Alıcı 5 dakikadan eski isteği reddetmelidir.
+          schema: {type: integer}
+        - name: X-DocFlow-Signature
+          in: header
+          required: true
+          description: '`v1=` ve ardından HMAC_SHA256(timestamp + "." + ham gövde, secret)'
+          schema: {type: string, pattern: '^v1=[0-9a-f]{64}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookPayload'}
+      responses:
+        '2XX': {description: Alındı}
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: docflow_session
+  parameters:
+    DocumentId:
+      name: document_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    FlowId:
+      name: flow_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    WebhookId:
+      name: webhook_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    Cursor:
+      name: cursor
+      in: query
+      description: Önceki yanıttaki `next_cursor`. İçeriği istemci için anlamsızdır.
+      schema: {type: string, maxLength: 512}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      description: Oturum çereziyle yapılan yazma isteklerinde zorunlu. API anahtarında gerekmez.
+      schema: {type: string}
+  responses:
+    Unauthorized:
+      description: Kimlik doğrulanamadı
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Forbidden:
+      description: Rol, kapsam veya CSRF yetersiz
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NotFound:
+      description: Kayıt yok ya da başka tenant'a ait
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Conflict:
+      description: Kaydın mevcut durumuyla çakışma
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Gone:
+      description: Belge silinmiş veya saklama süresi dolmuş
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    TooLarge:
+      description: Dosya sınırı aşıldı
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    ValidationError:
+      description: İstek veya belge kabul edilmedi
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    RateLimited:
+      description: İstek sınırı aşıldı
+      headers:
+        Retry-After:
+          schema: {type: integer, minimum: 1}
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+
+  schemas:
+    NextCursor:
+      type: [string, 'null']
+      description: Sonraki sayfa yoksa null
+    ErrorCode:
+      type: string
+      enum:
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - CSRF_FAILED
+        - NOT_FOUND
+        - VALIDATION_FAILED
+        - RATE_LIMITED
+        - IDEMPOTENCY_KEY_REUSED
+        - REVISION_CONFLICT
+        - INVALID_STATE
+        - RESULT_NOT_READY
+        - DOCUMENT_GONE
+        - FILE_TOO_LARGE
+        - PAGE_LIMIT_EXCEEDED
+        - DOCUMENT_UNSUPPORTED
+        - DOCUMENT_ENCRYPTED
+        - DOCUMENT_REJECTED
+        - PROCESSING_TIMEOUT
+        - EXTRACTION_INVALID
+        - PROVIDER_UNAVAILABLE
+        - INTERNAL_ERROR
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code: {$ref: '#/components/schemas/ErrorCode'}
+        message: {type: string}
+        request_id: {type: string}
+        details: {type: object, additionalProperties: true}
+    Role:
+      type: string
+      enum: [owner, admin, reviewer, developer, viewer]
+    ApiScope:
+      type: string
+      enum:
+        - documents:read
+        - documents:write
+        - results:read
+        - reviews:write
+        - flows:read
+        - flows:write
+        - schemas:read
+        - schemas:write
+        - webhooks:manage
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, format: password, minLength: 1, maxLength: 256}
+        tenant_id:
+          type: string
+          format: uuid
+          description: Kullanıcı birden çok tenant'a üyeyse zorunlu
+    Session:
+      type: object
+      required: [user, tenant, role, csrf_token, expires_at]
+      properties:
+        user:
+          type: object
+          required: [id, email]
+          properties:
+            id: {type: string, format: uuid}
+            email: {type: string, format: email}
+        tenant:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+        role: {$ref: '#/components/schemas/Role'}
+        csrf_token: {type: string}
+        expires_at: {type: string, format: date-time}
+    ApiKey:
+      type: object
+      required: [id, name, prefix, scopes, created_at, expires_at, revoked_at, last_used_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        prefix: {type: string, description: Anahtarı tanımaya yarayan ilk karakterler}
+        scopes:
+          type: array
+          items: {$ref: '#/components/schemas/ApiScope'}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: [string, 'null'], format: date-time}
+        revoked_at: {type: [string, 'null'], format: date-time}
+        last_used_at: {type: [string, 'null'], format: date-time}
+
+    ReviewPolicy:
+      type: object
+      additionalProperties: false
+      required: [auto_approve]
+      properties:
+        auto_approve:
+          type: boolean
+          const: false
+          description: İlk aşamada her zaman kapalıdır. Açılması ayrı bir karar ve sözleşme değişikliği ister.
+    RetentionDays:
+      type: integer
+      minimum: 1
+      maximum: 3650
+      description: Belge ve çıkarılan verinin saklama süresi. Flow değeri tenant varsayılanından uzun olamaz.
+    Flow:
+      type: object
+      required: [id, name, status, active_schema_version_id, review_policy, retention_days, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        status: {type: string, enum: [active, archived]}
+        active_schema_version_id: {type: string, format: uuid}
+        review_policy: {$ref: '#/components/schemas/ReviewPolicy'}
+        retention_days:
+          oneOf:
+            - $ref: '#/components/schemas/RetentionDays'
+            - type: 'null'
+          description: null ise tenant varsayılanı geçerlidir
+        created_at: {type: string, format: date-time}
+    FlowCreate:
+      type: object
+      additionalProperties: false
+      required: [name, active_schema_version_id]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        active_schema_version_id: {type: string, format: uuid}
+        retention_days: {$ref: '#/components/schemas/RetentionDays'}
+    FlowUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        status: {type: string, enum: [active, archived]}
+        active_schema_version_id: {type: string, format: uuid}
+        retention_days:
+          oneOf:
+            - $ref: '#/components/schemas/RetentionDays'
+            - type: 'null'
+
+    ValueType:
+      type: string
+      description: |
+        `value` alanının biçimi: `decimal` nokta ayraçlı ondalık metin ("1200.00"),
+        `date` ISO tarih metni, `currency` ISO 4217 kodu.
+      enum: [string, decimal, integer, date, currency, boolean]
+    DocumentSchemaDefinition:
+      type: object
+      description: Belge türünden bağımsız çıkarım şeması. Fatura bunun yalnızca bir örneğidir.
+      additionalProperties: false
+      required: [name, version, document_type, fields, tables, rules]
+      properties:
+        name: {type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64}
+        version: {type: integer, minimum: 1}
+        document_type: {type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64}
+        description: {type: string}
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/FieldDefinition'}
+        tables:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, required, columns]
+            properties:
+              name: {type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64}
+              description: {type: string}
+              required: {type: boolean}
+              columns:
+                type: array
+                minItems: 1
+                items: {$ref: '#/components/schemas/FieldDefinition'}
+        rules:
+          type: array
+          uniqueItems: true
+          description: Doğrulama katmanındaki kayıtlı kural kodları
+          items: {type: string, pattern: '^[A-Z][A-Z0-9_]*$'}
+    FieldDefinition:
+      type: object
+      additionalProperties: false
+      required: [name, type, required]
+      properties:
+        name: {type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64}
+        type: {$ref: '#/components/schemas/ValueType'}
+        required: {type: boolean, description: Eksikse belge incelemeye düşer}
+        critical: {type: boolean, default: false, description: Değer var ama kanıt yoksa belge incelemeye düşer}
+        description: {type: string}
+    SchemaVersion:
+      type: object
+      required: [id, definition, published_at, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        definition: {$ref: '#/components/schemas/DocumentSchemaDefinition'}
+        published_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+
+    DocumentStatus:
+      type: string
+      description: Ürün düzeyindeki durum. İşlemin hangi adımda olduğu `latest_job.stage` alanındadır.
+      enum: [queued, processing, needs_review, approved, rejected, failed]
+    JobStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+    JobStage:
+      type: string
+      enum: [preprocessing, ocr, classifying, extracting, validating]
+    Job:
+      type: object
+      required: [id, attempt, status, stage, error_code, started_at, finished_at]
+      properties:
+        id: {type: string, format: uuid}
+        attempt: {type: integer, minimum: 1}
+        status: {$ref: '#/components/schemas/JobStatus'}
+        stage:
+          oneOf:
+            - $ref: '#/components/schemas/JobStage'
+            - type: 'null'
+        error_code:
+          oneOf:
+            - $ref: '#/components/schemas/ErrorCode'
+            - type: 'null'
+        started_at: {type: [string, 'null'], format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+    Document:
+      type: object
+      additionalProperties: false
+      required:
+        [id, flow_id, filename, mime_type, byte_size, page_count, status, document_type,
+         revision, latest_job, created_at, updated_at, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        flow_id: {type: string, format: uuid}
+        filename: {type: string}
+        mime_type: {type: string, enum: [application/pdf, image/jpeg, image/png]}
+        byte_size: {type: integer, minimum: 1, maximum: 15728640}
+        page_count: {type: [integer, 'null'], minimum: 1, maximum: 10}
+        status: {$ref: '#/components/schemas/DocumentStatus'}
+        document_type: {type: [string, 'null'], description: Sınıflandırmadan önce null}
+        revision: {type: [integer, 'null'], minimum: 1, description: Sonuç yoksa null}
+        latest_job: {$ref: '#/components/schemas/Job'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+    DocumentAccepted:
+      type: object
+      additionalProperties: false
+      required: [document_id, job_id, status]
+      properties:
+        document_id: {type: string, format: uuid}
+        job_id: {type: string, format: uuid}
+        status: {type: string, const: queued}
+
+    BBox:
+      type: array
+      description: '[x0, y0, x1, y1]; sayfanın sol üstünden, sayfa boyutuna oranla 0 ile 1 arasında.'
+      minItems: 4
+      maxItems: 4
+      items: {type: number, minimum: 0, maximum: 1}
+    EvidenceSource:
+      type: string
+      description: Değerin nereden geldiği. `structured` ileride XML gibi kaynaklar içindir.
+      enum: [text_layer, ocr, qr_code, structured, manual]
+    Evidence:
+      type: object
+      additionalProperties: false
+      required: [source, page, bbox, excerpt]
+      properties:
+        source: {$ref: '#/components/schemas/EvidenceSource'}
+        page: {type: [integer, 'null'], minimum: 1}
+        bbox:
+          oneOf:
+            - $ref: '#/components/schemas/BBox'
+            - type: 'null'
+        excerpt: {type: [string, 'null'], maxLength: 500}
+    MissingReason:
+      type: string
+      enum: [not_found, illegible, not_applicable, extraction_failed]
+    ReasonCode:
+      type: string
+      description: İnceleme nedenleri ve alan doğrulama kodları
+      enum:
+        - REVIEW_REQUIRED_BY_POLICY
+        - REQUIRED_FIELD_MISSING
+        - EVIDENCE_MISSING
+        - INVALID_FORMAT
+        - TOTAL_MISMATCH
+        - PAYABLE_MISMATCH
+        - LINE_ITEMS_MISMATCH
+        - TAX_ID_INVALID
+        - QR_MISMATCH
+        - UNSUPPORTED_DOCUMENT_TYPE
+        - MOCK_EXTRACTOR
+    ExtractedField:
+      type: object
+      additionalProperties: false
+      required: [value, value_type, raw_value, missing_reason, confidence, evidence, validation]
+      properties:
+        value:
+          type: [string, integer, boolean, 'null']
+          description: Normalize edilmiş değer. Biçimi `value_type` belirler.
+        value_type: {$ref: '#/components/schemas/ValueType'}
+        raw_value:
+          type: [string, 'null']
+          description: Belgede görünen metin
+        missing_reason:
+          oneOf:
+            - $ref: '#/components/schemas/MissingReason'
+            - type: 'null'
+        confidence:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: Sağlayıcı vermiyorsa null. Onay kararında tek başına kullanılmaz.
+        evidence:
+          oneOf:
+            - $ref: '#/components/schemas/Evidence'
+            - type: 'null'
+        validation:
+          type: object
+          additionalProperties: false
+          required: [passed, codes]
+          properties:
+            passed: {type: boolean}
+            codes:
+              type: array
+              uniqueItems: true
+              items: {$ref: '#/components/schemas/ReasonCode'}
+      if:
+        properties: {value: {type: 'null'}}
+      then:
+        properties:
+          missing_reason: {type: string}
+          evidence: {type: 'null'}
+      else:
+        properties:
+          missing_reason: {type: 'null'}
+    ExtractionResult:
+      type: object
+      additionalProperties: false
+      required:
+        [document_id, job_id, status, verified, revision, document_type, schema, fields, tables,
+         reasons, versions, created_at, verified_at]
+      properties:
+        document_id: {type: string, format: uuid}
+        job_id: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [needs_review, approved, rejected]
+        verified:
+          type: boolean
+          description: Yalnızca `approved` durumunda true
+        revision: {type: integer, minimum: 1}
+        document_type: {type: string}
+        schema:
+          type: object
+          additionalProperties: false
+          required: [name, version]
+          properties:
+            name: {type: string}
+            version: {type: integer, minimum: 1}
+        fields:
+          type: object
+          description: Anahtarlar şemadaki `fields[].name` değerleridir. Bulunamayan alan da döner.
+          additionalProperties: {$ref: '#/components/schemas/ExtractedField'}
+        tables:
+          type: object
+          description: Anahtarlar şemadaki `tables[].name` değerleridir. Her satırın her hücresi ayrı kanıt taşır.
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties: {$ref: '#/components/schemas/ExtractedField'}
+        reasons:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/ReasonCode'}
+        versions:
+          type: object
+          additionalProperties: false
+          required: [ocr, classifier, extractor, validator]
+          properties:
+            ocr: {type: [string, 'null']}
+            classifier: {type: string}
+            extractor: {type: string}
+            validator: {type: string}
+        created_at: {type: string, format: date-time}
+        verified_at: {type: [string, 'null'], format: date-time}
+      if:
+        properties: {status: {const: approved}}
+      then:
+        properties:
+          verified: {const: true}
+          verified_at: {type: string}
+      else:
+        properties:
+          verified: {const: false}
+          verified_at: {type: 'null'}
+
+    FieldPath:
+      type: string
+      description: 'Alan yolu: `total` veya `line_items[0].quantity`'
+      pattern: '^[a-z][a-z0-9_]*(\[[0-9]+\]\.[a-z][a-z0-9_]*)?$'
+      maxLength: 160
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [action, expected_revision]
+      properties:
+        action: {type: string, enum: [save, approve, reject]}
+        expected_revision: {type: integer, minimum: 1}
+        reason: {type: string, maxLength: 500}
+        changes:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, value]
+            properties:
+              path: {$ref: '#/components/schemas/FieldPath'}
+              value: {type: [string, integer, boolean, 'null']}
+              missing_reason: {$ref: '#/components/schemas/MissingReason'}
+      allOf:
+        - if:
+            properties: {action: {const: save}}
+          then:
+            required: [changes]
+            properties: {changes: {minItems: 1}}
+        - if:
+            properties: {action: {const: reject}}
+          then:
+            required: [reason]
+            not: {required: [changes]}
+    ReviewChange:
+      type: object
+      required: [revision, path, old_value, new_value, actor_id, reason, created_at]
+      properties:
+        revision: {type: integer, minimum: 1}
+        path: {$ref: '#/components/schemas/FieldPath'}
+        old_value: {type: [string, integer, boolean, 'null']}
+        new_value: {type: [string, integer, boolean, 'null']}
+        actor_id: {type: string, format: uuid}
+        reason: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+
+    WebhookEventType:
+      type: string
+      enum:
+        - document.needs_review
+        - document.approved
+        - document.rejected
+        - document.failed
+    Webhook:
+      type: object
+      required: [id, url, subscribed_events, enabled, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        url: {type: string, format: uri}
+        subscribed_events:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookEventType'}
+        enabled: {type: boolean}
+        created_at: {type: string, format: date-time}
+    WebhookDelivery:
+      type: object
+      required: [id, event_id, event_type, attempt, status, http_status, next_retry_at, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        event_id: {type: string, format: uuid}
+        event_type: {$ref: '#/components/schemas/WebhookEventType'}
+        attempt: {type: integer, minimum: 1, maximum: 5}
+        status: {type: string, enum: [pending, delivered, failed, dead]}
+        http_status: {type: [integer, 'null']}
+        next_retry_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+    WebhookPayload:
+      type: object
+      description: |
+        Müşterinin sunucusuna gönderilen gövde.
+        Çıkarılan veri gövdede taşınmaz; istemci `result_url` adresini kendi anahtarıyla okur.
+      additionalProperties: false
+      required: [event_id, type, created_at, tenant_id, flow_id, document_id, job_id, status, result_url]
+      properties:
+        event_id: {type: string, format: uuid}
+        type: {$ref: '#/components/schemas/WebhookEventType'}
+        created_at: {type: string, format: date-time}
+        tenant_id: {type: string, format: uuid}
+        flow_id: {type: string, format: uuid}
+        document_id: {type: string, format: uuid}
+        job_id: {type: string, format: uuid}
+        status: {$ref: '#/components/schemas/DocumentStatus'}
+        result_url: {type: string, format: uri}
+
+    AuditEvent:
+      type: object
+      required: [id, actor_type, actor_id, action, object_type, object_id, metadata, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        actor_type: {type: string, enum: [user, api_key, system]}
+        actor_id: {type: [string, 'null'], format: uuid}
+        action: {type: string}
+        object_type: {type: string}
+        object_id: {type: [string, 'null'], format: uuid}
+        metadata: {type: object, additionalProperties: true}
+        created_at: {type: string, format: date-time}
+    Usage:
+      type: object
+      required: [from, to, documents, pages, estimated_cost, currency]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        documents: {type: integer, minimum: 0}
+        pages: {type: integer, minimum: 0}
+        estimated_cost: {type: string, description: Ondalık metin}
+        currency: {type: string, minLength: 3, maxLength: 3}
