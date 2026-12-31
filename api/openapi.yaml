@@ -1,0 +1,235 @@
+openapi: 3.1.0
+info:
+  title: DocFlow AI API (ÖNERİ — Base64.ai API'si değildir)
+  version: 0.1.0
+  description: Başlangıç kontratı. Uygulama başladığında şema, security ve response alanları contract testleri ile kesinleştirilecektir.
+servers:
+  - url: http://localhost:8000
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: Documents
+  - name: Flows
+  - name: Reviews
+paths:
+  /v1/documents:
+    post:
+      tags: [Documents]
+      summary: Yeni belge yükle ve processing job başlat
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, minLength: 8, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, flow_id]
+              properties:
+                file: {type: string, format: binary}
+                flow_id: {type: string, format: uuid}
+      responses:
+        '202':
+          description: İş kuyruğa eklendi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateDocumentResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /v1/documents/{document_id}:
+    get:
+      tags: [Documents]
+      summary: Belge üst verisini ve mevcut durumunu getir
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Belge durumu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentStatus'}
+        '404': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [Documents]
+      summary: Belge için silme işlemi başlat
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '202': {description: Silme talebi kabul edildi}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/documents/{document_id}/result:
+    get:
+      tags: [Documents]
+      summary: Çıkarılmış alanları ve doğrulama durumunu getir
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Sonuç
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExtractionResult'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '410': {$ref: '#/components/responses/Error'}
+  /v1/flows:
+    get:
+      tags: [Flows]
+      summary: Tenant Flow listesi
+      responses:
+        '200':
+          description: Flow listesi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Flow'}
+    post:
+      tags: [Flows]
+      summary: Flow oluştur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, schema_id]
+              properties:
+                name: {type: string, maxLength: 120}
+                schema_id: {type: string, format: uuid}
+                review_required: {type: boolean, default: true}
+      responses:
+        '201':
+          description: Flow
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Flow'}
+        '422': {$ref: '#/components/responses/Error'}
+  /v1/reviews/{document_id}:
+    patch:
+      tags: [Reviews]
+      summary: Alanları düzelt veya inceleme kararını kaydet
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [save, approve, reject]}
+                changes:
+                  type: object
+                  additionalProperties: true
+                reason: {type: string, maxLength: 500}
+                expected_revision: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: Güncel durum
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentStatus'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    DocumentId:
+      name: document_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Error:
+      description: Hata yanıtı
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        request_id: {type: string}
+        details: {type: object, additionalProperties: true}
+    CreateDocumentResponse:
+      type: object
+      required: [document_id, job_id, status]
+      properties:
+        document_id: {type: string, format: uuid}
+        job_id: {type: string, format: uuid}
+        status: {type: string, enum: [queued]}
+    DocumentStatus:
+      type: object
+      required: [document_id, status, created_at]
+      properties:
+        document_id: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [queued, preprocessing, ocr, classifying, extracting, validating, needs_review, approved, rejected, failed, cancelled, deleted]
+        stage: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    ExtractedField:
+      type: object
+      required: [value, validation]
+      properties:
+        value: {}
+        confidence: {type: [number, 'null'], minimum: 0, maximum: 1}
+        page: {type: [integer, 'null'], minimum: 1}
+        bbox:
+          anyOf:
+            - type: 'null'
+            - type: array
+              items: {type: number}
+              minItems: 4
+              maxItems: 4
+        source_excerpt: {type: [string, 'null']}
+        validation:
+          type: object
+          properties:
+            passed: {type: boolean}
+            reason: {type: [string, 'null']}
+    ExtractionResult:
+      type: object
+      required: [document_id, status, verified, schema_version, fields]
+      properties:
+        document_id: {type: string, format: uuid}
+        status: {type: string}
+        verified: {type: boolean}
+        document_type: {type: string}
+        schema_version: {type: string}
+        fields:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/ExtractedField'}
+        warnings:
+          type: array
+          items: {type: string}
+    Flow:
+      type: object
+      required: [id, name, schema_id, review_required]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        schema_id: {type: string, format: uuid}
+        review_required: {type: boolean}

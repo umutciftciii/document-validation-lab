@@ -1,0 +1,29 @@
+# Lisans izin listesi (ADR-011). GPL ve AGPL ürün koduna girmez.
+# Yeni bir lisans veya istisna, gerekçesiyle birlikte PR'da onaylanır.
+
+allowed = [
+  "0BSD",
+  "Apache-2.0",
+  "BlueOak-1.0.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CC-BY-4.0",   # yalnızca veri paketleri (caniuse-lite)
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",     # dosya düzeyinde; değiştirmeden kullanıyoruz
+  "PSF-2.0",
+  "Python-2.0",
+  "Unlicense",
+  # SPDX yerine PyPI sınıflandırıcısı bildiren paketler
+  "Apache Software License",
+  "BSD License",
+  "ISC License (ISCL)",
+  "MIT License",
+  "Mozilla Public License 2.0 (MPL 2.0)",
+  "Python Software Foundation License",
+]
+
+# Paket bazında istisna: "ad" = "bildirilen lisans"
+[packages]
