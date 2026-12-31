@@ -16,7 +16,7 @@ from .conftest import SECRETS, Stack, eventually
 
 pytestmark = pytest.mark.stack
 
-SERVICES = {"postgres", "valkey", "seaweedfs", "api", "worker", "dispatcher", "web"}
+SERVICES = {"postgres", "valkey", "seaweedfs", "api", "worker", "dispatcher", "web", "model"}
 
 
 def valkey(stack: Stack) -> redis.Redis:

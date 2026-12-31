@@ -161,14 +161,17 @@ services:
     command: [dramatiq, docflow_worker.main, --processes, "1", --threads, "1", --worker-shutdown-timeout, "30000", --skip-logging]
     environment:
       <<: *app-env
-      # Gerçek okuma `local`. Deneme çıkarıcısı yalnızca `mock` metnini tanır (S2-4'te değişir).
-      DOCFLOW_OCR_BACKEND: ${DOCFLOW_OCR_BACKEND:-mock}
+      # Deneme katmanları (`mock`) yalnızca sentetik setin belgelerini tanır; ikisi birlikte seçilir.
+      DOCFLOW_OCR_BACKEND: ${DOCFLOW_OCR_BACKEND:-local}
+      DOCFLOW_EXTRACTOR_BACKEND: ${DOCFLOW_EXTRACTOR_BACKEND:-local}
       # Dolu worker sıradaki işi rezerve etmesin.
       dramatiq_queue_prefetch: "1"
     depends_on:
       migrate: {condition: service_completed_successfully}
       valkey: {condition: service_healthy}
       storage-init: {condition: service_completed_successfully}
+      model: {condition: service_healthy}
+    networks: [default, model]
     healthcheck:
       test: [CMD, python, -m, docflow_worker.health]
       interval: 10s
@@ -179,6 +182,23 @@ services:
     # Belgeyi okuyan süreçte ölçülen en yüksek kullanım 0,9 GB (docs/09).
     mem_limit: 2g
     stop_grace_period: 40s
+
+  # Yerel çıkarım modeli. Yalnızca worker erişir; dışarı çıkışı olmayan bir ağdadır.
+  model:
+    <<: *hardened
+    image: docflow-model
+    build:
+      context: infra/docker
+      dockerfile: model.Dockerfile
+    environment:
+      LLAMA_ARG_THREADS: ${MODEL_THREADS:-4}
+    networks: [model]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    mem_limit: 5g
 
   # Bütün tenant'ların iş kimliklerini görür; belge açan worker'dan ayrıdır.
   dispatcher:
@@ -216,6 +236,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+networks:
+  model:
+    internal: true
 
 volumes:
   postgres-data:
