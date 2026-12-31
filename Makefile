@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint typecheck test build secrets audit security check format up down stack-test samples
+.PHONY: smoke help setup lint typecheck test build secrets audit security check format up down stack-test samples
 
 help: ## Komutları listele
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
@@ -34,6 +34,9 @@ down: ## Yerel ortamı kapat; veriler birimlerde kalır
 
 stack-test: ## Compose testleri; geçici ayrı ortam açar, sonunda siler
 	uv run pytest -m stack tests/stack
+
+smoke: ## Açık ortamda curl ile tam akış: make smoke FILE=samples/01-klasik-sade.pdf
+	scripts/smoke.sh $(FILE)
 
 samples: ## Cevabı bilinen 30 sentetik faturayı samples/ klasörüne üret
 	uv run python -m tests.samples.generate samples
