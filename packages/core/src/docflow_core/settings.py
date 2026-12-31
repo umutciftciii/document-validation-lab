@@ -36,6 +36,7 @@ class Settings(QueueSettings):
     ocr_dpi: int = 200
     classifier_backend: str = "mock"
     extractor_backend: str = "mock"
+    model_url: str = "http://model:8080"
 
 
 @lru_cache
