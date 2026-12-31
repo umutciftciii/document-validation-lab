@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 from docflow_api.access import MANAGERS, Access, ApiScope, Principal, digest
 from docflow_api.errors import not_found
-from docflow_api.pagination import PAGE, Item, Page, PageRequest
+from docflow_api.pagination import Item, Page, PageRequest, page_sql
 
 router = APIRouter(prefix="/v1/api-keys")
 Manager = Annotated[Principal, Depends(Access(None, MANAGERS))]
@@ -59,7 +59,7 @@ def list_api_keys(principal: Manager, request: Annotated[PageRequest, Depends()]
     with principal.transaction() as connection:
         rows = (
             connection.cursor(row_factory=class_row(ApiKey))
-            .execute(f"SELECT {COLUMNS} FROM api_key {PAGE}", request.parameters)  # noqa: S608
+            .execute(f"SELECT {COLUMNS} FROM api_key{page_sql()}", request.parameters)  # noqa: S608
             .fetchall()
         )
     return request.page(rows)

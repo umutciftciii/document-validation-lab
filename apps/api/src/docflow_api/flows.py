@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from docflow_api.access import EVERYONE, Access, Principal
 from docflow_api.errors import not_found
-from docflow_api.pagination import PAGE, Item, Page, PageRequest
+from docflow_api.pagination import Item, Page, PageRequest, page_sql
 
 router = APIRouter(prefix="/v1/flows")
 Reader = Annotated[Principal, Depends(Access("flows:read", EVERYONE))]
@@ -33,7 +33,7 @@ def list_flows(principal: Reader, request: Annotated[PageRequest, Depends()]) ->
     with principal.transaction() as connection:
         rows = (
             connection.cursor(row_factory=class_row(Flow))
-            .execute(f"SELECT {COLUMNS} FROM flow {PAGE}", request.parameters)  # noqa: S608
+            .execute(f"SELECT {COLUMNS} FROM flow{page_sql()}", request.parameters)  # noqa: S608
             .fetchall()
         )
     return request.page(rows)

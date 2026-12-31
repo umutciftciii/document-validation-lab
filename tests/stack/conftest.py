@@ -16,9 +16,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+import psycopg
 import pytest
 from docflow_core.settings import Settings
 from pydantic import SecretStr
+
+from .client import Client, reset_limits
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = os.environ.get("DOCFLOW_TEST_PROJECT", "docflow-test")
@@ -107,3 +110,18 @@ def stack() -> Iterator[Stack]:
         yield stack
     finally:
         stack.compose("down", "--volumes")
+
+
+@pytest.fixture(scope="module")
+def client(stack: Stack) -> Iterator[Client]:
+    client = Client(stack)
+    yield client
+    client.http.close()
+    reset_limits(stack)
+
+
+@pytest.fixture(scope="module")
+def admin(stack: Stack) -> Iterator[psycopg.Connection[Any]]:
+    url = stack.database_url("postgres", "POSTGRES_PASSWORD")
+    with psycopg.connect(url, autocommit=True) as connection:
+        yield connection
