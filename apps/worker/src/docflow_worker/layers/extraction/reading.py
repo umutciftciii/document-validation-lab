@@ -1,0 +1,341 @@
+"""Okunan metnin satırları, sayıları ve tarihleri; alan adı ve etiket bilmez.
+
+Bir değer yalnızca buradaki yöntemlerle belgede bulunursa dolu döner (`grounding.py`).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections import Counter
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from difflib import SequenceMatcher
+
+from docflow_contracts.types import BBox, DocumentText, Evidence, FieldValue, Word
+
+CURRENCIES = {"tl": "TRY", "₺": "TRY", "lira": "TRY", "lirası": "TRY", "€": "EUR", "euro": "EUR"}
+CURRENCIES |= {"avro": "EUR", "$": "USD", "dolar": "USD", "£": "GBP", "sterlin": "GBP"}
+MONTHS = {
+    name: number
+    for names in (
+        "ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık",
+        "january february march april may june july august september october november december",
+    )
+    for number, name in enumerate(names.split(), start=1)
+}
+NUMBER = re.compile(r"\(?-?\d[\d.,']*\)?-?")
+# Tutara yapışık para birimi: ₺1.250,00 veya 1.250,00TL
+CURRENCY_MARK = re.compile(r"^(?:[A-Za-z]{1,3}\$?|[₺€$£])|(?:[A-Za-z]{2,3}|[₺€$£])$")
+THOUSANDS = re.compile(r"\d{3}(?:[.,]\d{1,4})?")
+DATES = (
+    (re.compile(r"\b(\d{4})[-./](\d{1,2})[-./](\d{1,2})\b"), ("ymd",)),
+    (re.compile(r"\b(\d{1,2}) ?[./-] ?(\d{1,2}) ?[./-] ?(\d{4}|\d{2})\b"), ("dmy", "mdy")),
+    (re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?[ .-]*([^\W\d]{3,})\.?[ ,-]*(\d{4})\b"), ("dmy",)),
+    (re.compile(r"\b([^\W\d]{3,})\.?[ -]*(\d{1,2})(?:st|nd|rd|th)?[ ,-]+(\d{4})\b"), ("mdy",)),
+)
+WIDE_GAP = 1.4  # satır yüksekliği cinsinden; bundan geniş boşluk yeni sütundur
+
+
+@dataclass(frozen=True)
+class Token:
+    text: str
+    page: int
+    box: BBox
+
+    @property
+    def middle(self) -> float:
+        return (self.box[1] + self.box[3]) / 2
+
+    @property
+    def height(self) -> float:
+        return self.box[3] - self.box[1]
+
+
+type Line = list[Token]
+
+
+@dataclass(frozen=True)
+class Number:
+    value: Decimal
+    tokens: tuple[Token, ...]
+    line: int
+    percent: bool = False
+
+    @property
+    def left(self) -> float:
+        return self.tokens[0].box[0]
+
+    @property
+    def right(self) -> float:
+        return self.tokens[-1].box[2]
+
+
+@dataclass(frozen=True)
+class Digits:
+    """Ayırıcıları çözülmüş yazım. `unclear`: 1.250 hem 1250 hem 1,25 olabilir."""
+
+    plain: str
+    decimal_mark: str | None = None
+    unclear: str | None = None
+
+
+def fold(text: str) -> str:
+    """Karşılaştırma biçimi: küçük harf, aksansız, yalnızca harf ve rakam."""
+    text = text.replace("İ", "i").replace("I", "ı").lower().replace("ı", "i")
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if c.isalnum())
+
+
+def split_label(word: Word) -> list[Word]:
+    """`VKN:1234567890` iki kelimedir; bazı motorlar aradaki boşluğu yutar."""
+    label, colon, value = word.text.partition(":")
+    if not (label and value):
+        return [word]
+    x0, y0, x1, y1 = word.bbox
+    middle = x0 + (x1 - x0) * (len(label) + 1) / len(word.text)
+    return [
+        Word(text=label + colon, bbox=(x0, y0, middle, y1)),
+        Word(text=value, bbox=(middle, y0, x1, y1)),
+    ]
+
+
+def lines_of(number: int, words: Sequence[Word]) -> list[Line]:
+    """Dikey ortası yakın kelimeler aynı satırdadır; eğik sayfada satır komşudan komşuya izlenir."""
+    lines: list[Line] = []
+    parts = [part for word in words for part in split_label(word)]
+    for word in sorted(parts, key=lambda word: word.bbox[0]):
+        token = Token(word.text, number, word.bbox)
+        best = min(lines, key=lambda line: abs(line[-1].middle - token.middle), default=None)
+        reach = 0.5 * max(token.height, best[-1].height if best else 0)
+        if best is not None and abs(best[-1].middle - token.middle) <= reach:
+            best.append(token)
+        else:
+            lines.append([token])
+    return sorted(lines, key=lambda line: line[0].middle)
+
+
+def segments(line: Line) -> list[Line]:
+    """Satırın geniş boşluklarla ayrılan parçaları."""
+    parts: list[Line] = []
+    for token in line:
+        if parts and token.box[0] - parts[-1][-1].box[2] <= WIDE_GAP * token.height:
+            parts[-1].append(token)
+        else:
+            parts.append([token])
+    return parts
+
+
+def join(tokens: Sequence[Token]) -> BBox:
+    x0, y0, x1, y1 = zip(*(token.box for token in tokens), strict=True)
+    return min(x0), min(y0), max(x1), max(y1)
+
+
+def digits(text: str) -> tuple[Digits, bool] | None:
+    """Sayının ayırıcılarını biçiminden çözer; ikinci değer eksi işaretidir."""
+    negative = text.startswith("(") or "-" in text
+    text = text.strip("()-").replace("'", "").rstrip(".,")
+    if not text or not text[0].isdigit():
+        return None
+    marks = [c for c in text if c in ".,"]
+    if not marks:
+        return Digits(text), negative
+    last = marks[-1]
+    whole, _, fraction = text.rpartition(last)
+    plain = f"{re.sub('[.,]', '', whole)}.{fraction}"
+    if len(set(marks)) == 2:
+        return (Digits(plain, last), negative) if marks.count(last) == 1 else None
+    if len(marks) > 1:
+        if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", text):
+            return Digits(plain.replace(".", ""), "." if last == "," else ","), negative
+        # OCR ondalık virgülü nokta okuyabilir: 20.459.92
+        if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+[.,]\d{2}", text):
+            return Digits(plain), negative
+        return None
+    if len(fraction) == 3 and len(whole) <= 3 and whole != "0":
+        return Digits(text, unclear=last), negative
+    return Digits(plain, last), negative
+
+
+def dates(text: str) -> list[str]:
+    """Metindeki ilk tarihin olası okunuşları; 05/06/2026 iki tarih olabilir."""
+    for pattern, orders in DATES:
+        if not (match := pattern.search(text)):
+            continue
+        found = []
+        for order in orders:
+            part = dict(zip(order, match.groups(), strict=True))
+            month = int(part["m"]) if part["m"].isdigit() else month_number(part["m"])
+            year = int(part["y"]) + (2000 if len(part["y"]) == 2 else 0)
+            try:
+                found.append(date(year, month, int(part["d"])).isoformat())
+            except ValueError:
+                continue
+        if found:
+            return list(dict.fromkeys(found))
+    return []
+
+
+def month_number(name: str) -> int:
+    short = fold(name)
+    return next((n for full, n in MONTHS.items() if fold(full).startswith(short)), 0)
+
+
+def plain(value: Decimal) -> str:
+    """Sözleşmedeki sayı biçimi: üssüz, baştaki sıfırlar olmadan, basılı basamak sayısıyla."""
+    text = format(value, "f")
+    whole, dot, fraction = text.lstrip("-").partition(".")
+    sign = "-" if value < 0 else ""
+    return f"{sign}{whole.lstrip('0') or '0'}{dot}{fraction}"
+
+
+class Reading:
+    def __init__(self, text: DocumentText) -> None:
+        self._sources = {page.number: page.source for page in text.pages}
+        self.lines = [line for page in text.pages for line in lines_of(page.number, page.words)]
+        self._folded = [[fold(token.text) for token in line] for line in self.lines]
+        found = [item for index in range(len(self.lines)) for item in self._digits(index)]
+        votes = Counter(
+            item.decimal_mark
+            for item, *_ in found
+            if item.decimal_mark and len(item.plain.partition(".")[2]) == 2
+        )
+        self._decimal_mark = "." if votes["."] > votes[","] else ","
+        self.numbers = [
+            Number(self._decimal(item, negative), tokens, line, percent)
+            for item, negative, tokens, line, percent in found
+        ]
+
+    def _digits(self, index: int) -> Iterator[tuple[Digits, bool, tuple[Token, ...], int, bool]]:
+        line = self.lines[index]
+        for position, token in enumerate(line):
+            text = token.text.strip("*:;|")
+            percent = "%" in text
+            text = CURRENCY_MARK.sub("", CURRENCY_MARK.sub("", text.replace("%", "")))
+            if NUMBER.fullmatch(text) and (read := digits(text)):
+                yield *read, (token,), index, percent
+            if not re.fullmatch(r"-?\d{1,3}", text):
+                continue
+            # Binlikleri boşlukla ayrılmış sayı: 1 250,00
+            parts = [token]
+            for following in line[position + 1 :]:
+                more = CURRENCY_MARK.sub("", following.text)
+                near = following.box[0] - parts[-1].box[2] < 0.9 * token.height
+                if not (near and THOUSANDS.fullmatch(more)):
+                    break
+                parts.append(following)
+                text += more
+                if (read := digits(text)) and not read[0].unclear:
+                    yield *read, tuple(parts), index, False
+
+    def _decimal(self, item: Digits, negative: bool) -> Decimal:
+        text = item.plain
+        if item.unclear:
+            text = text.replace(item.unclear, "." if item.unclear == self._decimal_mark else "")
+        return -Decimal(text) if negative else Decimal(text)
+
+    def number(self, answer: object) -> Decimal | None:
+        """Yanıttaki sayı, belgedekilerle aynı kurallarla okunur."""
+        if isinstance(answer, int | float) and not isinstance(answer, bool):
+            return Decimal(str(answer))
+        text = re.sub(r"[^\W\d_]+\.?|[₺€$£%\s]", "", str(answer))
+        read = digits(text)
+        return self._decimal(*read) if read else None
+
+    def value(self, value: str, tokens: Sequence[Token]) -> FieldValue:
+        """Kanıtıyla birlikte değer. Sayfa değiştiren metnin kutusu ilk sayfadaki bölümüdür."""
+        page = tokens[0].page
+        raw = " ".join(token.text for token in tokens)[:500]
+        box = join([token for token in tokens if token.page == page])
+        evidence = Evidence(source=self._sources[page], page=page, bbox=box, excerpt=raw)
+        return FieldValue(value=value, raw_value=raw, evidence=evidence)
+
+    def number_value(self, number: Number) -> FieldValue:
+        return self.value(plain(number.value), number.tokens)
+
+    def text_value(self, tokens: Sequence[Token]) -> FieldValue:
+        return self.value(" ".join(token.text for token in tokens), tokens)
+
+    def find_date(self, answer: object) -> FieldValue | None:
+        wanted = dates(str(answer))
+        best: tuple[int, FieldValue] | None = None
+        for line in self.lines:
+            for start in range(len(line)):
+                for end in range(start + 1, min(len(line), start + 5) + 1):
+                    printed = dates(" ".join(token.text for token in line[start:end]))
+                    same = [day for day in wanted if day in printed]
+                    if same and (best is None or end - start < best[0]):
+                        best = end - start, self.value(same[0], line[start:end])
+        return best[1] if best else None
+
+    def find_currency(self, answer: object) -> FieldValue | None:
+        text = str(answer).strip()
+        code = CURRENCIES.get(text.lower(), text.upper())
+        if not re.fullmatch("[A-Z]{3}", code):
+            return None
+        for token in (token for line in self.lines for token in line):
+            mark = re.sub(r"[\d.,'()\-%:;]", "", token.text).replace("İ", "i").lower()
+            if CURRENCIES.get(mark, mark.upper()) == code:
+                return self.value(code, [token])
+        return None
+
+    def find_text(self, answer: object, start: int = 0) -> list[tuple[int, list[Token]]]:
+        """Harf ve rakamları aynı olan yerler. Yoksa, rakamları aynı kalan en yakın yazım."""
+        wanted = fold(str(answer))
+        if not wanted:
+            return []
+        lines = range(start, len(self.lines))
+        exact = [
+            (line, path)
+            for line in lines
+            for position in range(len(self.lines[line]))
+            if self._folded[line][position]
+            and (path := self._follow(line, position, wanted, self.lines[line][position].box[0]))
+        ]
+        if exact:
+            return exact
+        near = self._nearest(str(answer), wanted, lines)
+        return [near] if near else []
+
+    def _follow(self, line: int, position: int, wanted: str, left: float) -> list[Token] | None:
+        """Metni kelime kelime izler; satır biterse alt satırın aynı hizasından sürdürür."""
+        token, text = self.lines[line][position], self._folded[line][position]
+        if not wanted.startswith(text):
+            return None
+        rest = wanted[len(text) :]
+        if not rest:
+            return [token]
+        is_last = position + 1 == len(self.lines[line])
+        if not is_last and (path := self._follow(line, position + 1, rest, left)):
+            return [token, *path]
+        for below in range(line + 1, min(line + 4, len(self.lines))):
+            for place, candidate in enumerate(self.lines[below]):
+                if candidate.page != token.page:
+                    return None
+                aligned = abs(candidate.box[0] - left) < 0.03 or (is_last and place == 0)
+                if aligned and self._folded[below][place]:
+                    path = self._follow(below, place, rest, left)
+                    if path:
+                        return [token, *path]
+        return None
+
+    def _nearest(self, answer: str, wanted: str, lines: range) -> tuple[int, list[Token]] | None:
+        """Model okuma hatasını düzeltmiş olabilir (`A..` → `A.Ş.`); belgedeki yazım kullanılır."""
+        numerals = re.sub(r"\D", "", wanted)
+        best, place = 0.84, None
+        size = len(answer.split())
+        for line in lines:
+            folded = self._folded[line]
+            for start in range(len(folded)):
+                for end in range(start + 1, min(len(folded), start + size + 2) + 1):
+                    text = "".join(folded[start:end])
+                    if (
+                        re.sub(r"\D", "", text) != numerals
+                        or abs(len(text) - len(wanted)) > 0.25 * len(wanted) + 1
+                    ):
+                        continue
+                    ratio = SequenceMatcher(None, text, wanted, autojunk=False).ratio()
+                    if ratio > best:
+                        best, place = ratio, (line, self.lines[line][start:end])
+        return place
