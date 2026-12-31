@@ -1,0 +1,4 @@
+title = "DocFlow AI"
+
+[extend]
+useDefault = true
