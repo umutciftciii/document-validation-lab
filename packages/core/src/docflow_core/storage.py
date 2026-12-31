@@ -48,6 +48,14 @@ class ObjectStore:
         except (BotoCoreError, ClientError) as error:
             raise StorageUnavailable from error
 
+    def download(self, key: str, target: BinaryIO) -> None:
+        try:
+            body = self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
+            for chunk in body.iter_chunks(1024 * 1024):
+                target.write(chunk)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUnavailable from error
+
     def delete(self, key: str) -> None:
         """Olmayan anahtarı silmek hata değildir."""
         try:

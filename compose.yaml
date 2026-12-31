@@ -175,6 +175,28 @@ services:
       start_interval: 1s
     stop_grace_period: 40s
 
+  # Bütün tenant'ların iş kimliklerini görür; belge açan worker'dan ayrıdır.
+  dispatcher:
+    <<: *hardened
+    image: docflow-worker
+    pull_policy: never
+    command: [python, -m, docflow_worker.dispatcher]
+    environment:
+      DOCFLOW_DISPATCHER_DATABASE_URL: postgresql://docflow_dispatcher:${DOCFLOW_DISPATCHER_PASSWORD:?}@postgres:5432/docflow
+      DOCFLOW_QUEUE_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/0
+      DOCFLOW_LOG_LEVEL: ${DOCFLOW_LOG_LEVEL:-INFO}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      valkey: {condition: service_healthy}
+      worker: {condition: service_started} # imajı worker derler
+    healthcheck:
+      test: [CMD, python, -m, docflow_worker.dispatcher, --health]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+      start_interval: 1s
+
   web:
     <<: *hardened
     image: docflow-web
