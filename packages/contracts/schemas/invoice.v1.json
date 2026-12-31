@@ -1,0 +1,125 @@
+{
+  "name": "invoice",
+  "version": 1,
+  "document_type": "invoice",
+  "description": "Alış faturası. Tutarların tamamı belge para birimindedir.",
+  "fields": [
+    {
+      "name": "supplier_name",
+      "type": "string",
+      "required": true,
+      "critical": false,
+      "description": "Faturayı düzenleyenin unvanı"
+    },
+    {
+      "name": "supplier_tax_id",
+      "type": "string",
+      "required": true,
+      "critical": true,
+      "description": "Düzenleyenin VKN, TCKN veya yabancı vergi numarası"
+    },
+    {
+      "name": "invoice_number",
+      "type": "string",
+      "required": true,
+      "critical": true,
+      "description": "Fatura numarası"
+    },
+    {
+      "name": "issue_date",
+      "type": "date",
+      "required": true,
+      "critical": true,
+      "description": "Düzenlenme tarihi"
+    },
+    {
+      "name": "currency",
+      "type": "currency",
+      "required": true,
+      "critical": true,
+      "description": "Belge para birimi"
+    },
+    {
+      "name": "subtotal",
+      "type": "decimal",
+      "required": true,
+      "critical": false,
+      "description": "İskonto sonrası, vergi hariç toplam"
+    },
+    {
+      "name": "tax_total",
+      "type": "decimal",
+      "required": true,
+      "critical": false,
+      "description": "Tevkifat düşülmeden önceki toplam vergi"
+    },
+    {
+      "name": "total",
+      "type": "decimal",
+      "required": true,
+      "critical": true,
+      "description": "Vergiler dahil toplam: subtotal + tax_total"
+    },
+    {
+      "name": "withholding_total",
+      "type": "decimal",
+      "required": false,
+      "critical": false,
+      "description": "Tevkif edilen vergi. Tevkifat yoksa null ve not_applicable"
+    },
+    {
+      "name": "payable_total",
+      "type": "decimal",
+      "required": true,
+      "critical": true,
+      "description": "Satıcıya ödenecek tutar: total - withholding_total"
+    }
+  ],
+  "tables": [
+    {
+      "name": "line_items",
+      "description": "Fatura kalemleri",
+      "required": true,
+      "columns": [
+        {
+          "name": "description",
+          "type": "string",
+          "required": true,
+          "critical": false,
+          "description": "Mal veya hizmet"
+        },
+        {
+          "name": "quantity",
+          "type": "decimal",
+          "required": false,
+          "critical": false,
+          "description": "Miktar"
+        },
+        {
+          "name": "unit_price",
+          "type": "decimal",
+          "required": false,
+          "critical": false,
+          "description": "Vergi hariç birim fiyat"
+        },
+        {
+          "name": "line_total",
+          "type": "decimal",
+          "required": true,
+          "critical": false,
+          "description": "İskonto sonrası, vergi hariç satır tutarı"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    "REQUIRED_FIELD_MISSING",
+    "EVIDENCE_MISSING",
+    "INVALID_FORMAT",
+    "TAX_ID_INVALID",
+    "TOTAL_MISMATCH",
+    "PAYABLE_MISMATCH",
+    "LINE_ITEMS_MISMATCH",
+    "QR_MISMATCH"
+  ]
+}

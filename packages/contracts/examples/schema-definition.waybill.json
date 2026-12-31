@@ -1,0 +1,49 @@
+{
+  "name": "waybill",
+  "version": 1,
+  "document_type": "waybill",
+  "description": "Yalnızca sözleşmenin fatura dışı türleri taşıyabildiğini sınayan örnek. MVP kapsamında değildir.",
+  "fields": [
+    {
+      "name": "waybill_number",
+      "type": "string",
+      "required": true,
+      "critical": true,
+      "description": ""
+    },
+    {
+      "name": "shipped_at",
+      "type": "date",
+      "required": true,
+      "critical": false,
+      "description": ""
+    }
+  ],
+  "tables": [
+    {
+      "name": "goods",
+      "required": true,
+      "columns": [
+        {
+          "name": "description",
+          "type": "string",
+          "required": true,
+          "critical": false,
+          "description": ""
+        },
+        {
+          "name": "quantity",
+          "type": "decimal",
+          "required": true,
+          "critical": false,
+          "description": ""
+        }
+      ]
+    }
+  ],
+  "rules": [
+    "REQUIRED_FIELD_MISSING",
+    "EVIDENCE_MISSING",
+    "INVALID_FORMAT"
+  ]
+}
