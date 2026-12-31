@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       snapshot: ${{ steps.manifest.outputs.snapshot }}
+      stack: ${{ steps.manifest.outputs.stack }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +44,7 @@ jobs:
           fi
           python3 -I .validation/export.py check-manifest
           echo "snapshot=true" >>"$GITHUB_OUTPUT"
+          echo "stack=$([[ -e compose.yaml ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
       - name: Secret scan (full history)
         if: steps.manifest.outputs.snapshot == 'true'
         run: make secrets
@@ -76,9 +78,27 @@ jobs:
       - run: make build
       - run: make audit
 
+  stack:
+    name: Compose stack (health, persistence, outages, queue)
+    needs: manifest
+    if: needs.manifest.outputs.stack == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      - run: make stack-test
+
   result:
     name: CI result
-    needs: [manifest, checks]
+    needs: [manifest, checks, stack]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -87,11 +107,14 @@ jobs:
           SNAPSHOT: ${{ needs.manifest.outputs.snapshot }}
           MANIFEST: ${{ needs.manifest.result }}
           CHECKS: ${{ needs.checks.result }}
+          HAS_STACK: ${{ needs.manifest.outputs.stack }}
+          STACK: ${{ needs.stack.result }}
         run: |
-          echo "snapshot=$SNAPSHOT manifest=$MANIFEST checks=$CHECKS"
+          echo "snapshot=$SNAPSHOT manifest=$MANIFEST checks=$CHECKS has_stack=$HAS_STACK stack=$STACK"
           [[ "$MANIFEST" == success ]] || exit 1
           if [[ "$SNAPSHOT" == false ]]; then
             [[ "$CHECKS" == skipped ]]
           else
-            [[ "$CHECKS" == success ]]
+            [[ "$CHECKS" == success ]] || exit 1
+            if [[ "$HAS_STACK" == true ]]; then [[ "$STACK" == success ]]; else [[ "$STACK" == skipped ]]; fi
           fi
