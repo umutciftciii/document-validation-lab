@@ -24,7 +24,13 @@ from docflow_contracts.types import (
     Evidence,
     Extraction,
     FieldValue,
-    Word,
+)
+from docflow_worker.layers.extraction.reading import (
+    MONTHS,
+    Line,
+    Token,
+    join,
+    lines_of,
 )
 
 LABELS: dict[str, tuple[str, ...]] = {
@@ -62,14 +68,6 @@ COLUMNS: dict[str, tuple[str, ...]] = {
 TOTALS = ("subtotal", "tax_total", "total", "withholding_total", "payable_total")
 CURRENCIES = {"tl": "TRY", "try": "TRY", "₺": "TRY", "eur": "EUR", "€": "EUR"}
 CURRENCIES |= {"usd": "USD", "$": "USD", "gbp": "GBP", "£": "GBP"}
-MONTHS = {
-    name: number
-    for names in (
-        "ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık",
-        "january february march april may june july august september october november december",
-    )
-    for number, name in enumerate(names.split(), start=1)
-}
 AMOUNT = re.compile(r"-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|-?\d+[.,]\d{2}")
 NUMBER = re.compile(r"-?\d[\d.,]*")
 
@@ -100,22 +98,6 @@ def folded(labels: dict[str, tuple[str, ...]]) -> list[tuple[str, str]]:
 FIELD_LABELS, COLUMN_LABELS = folded(LABELS), folded(COLUMNS)
 
 
-@dataclass(frozen=True)
-class Token:
-    text: str
-    page: int
-    box: BBox
-
-    @property
-    def middle(self) -> float:
-        return (self.box[1] + self.box[3]) / 2
-
-    @property
-    def height(self) -> float:
-        return self.box[3] - self.box[1]
-
-
-type Line = list[Token]
 type Reading = Callable[[Line], FieldValue | None]
 
 
@@ -125,34 +107,6 @@ class Label:
     line: int
     start: int
     end: int  # hariç
-
-
-def split_label(word: Word) -> list[Word]:
-    """`VKN:1234567890` iki kelimedir; bazı motorlar aradaki boşluğu yutar."""
-    label, colon, value = word.text.partition(":")
-    if not (label and value):
-        return [word]
-    x0, y0, x1, y1 = word.bbox
-    middle = x0 + (x1 - x0) * (len(label) + 1) / len(word.text)
-    return [
-        Word(text=label + colon, bbox=(x0, y0, middle, y1)),
-        Word(text=value, bbox=(middle, y0, x1, y1)),
-    ]
-
-
-def lines_of(number: int, words: Sequence[Word]) -> list[Line]:
-    """Dikey ortası yakın kelimeler aynı satırdadır; eğik sayfada satır komşudan komşuya izlenir."""
-    lines: list[Line] = []
-    parts = [part for word in words for part in split_label(word)]
-    for word in sorted(parts, key=lambda word: word.bbox[0]):
-        token = Token(word.text, number, word.bbox)
-        best = min(lines, key=lambda line: abs(line[-1].middle - token.middle), default=None)
-        reach = 0.5 * max(token.height, best[-1].height if best else 0)
-        if best is not None and abs(best[-1].middle - token.middle) <= reach:
-            best.append(token)
-        else:
-            lines.append([token])
-    return sorted(lines, key=lambda line: line[0].middle)
 
 
 def find_labels(line: Line, index: int, labels: list[tuple[str, str]]) -> list[Label]:
@@ -181,11 +135,6 @@ def find_labels(line: Line, index: int, labels: list[tuple[str, str]]) -> list[L
 def close(tokens: Sequence[Token]) -> bool:
     """Kutular sayfanın enine ve boyuna oranlıdır; 1,8 A4'te yaklaşık 1,3 satır yüksekliğidir."""
     return all(b.box[0] - a.box[2] < 1.8 * max(a.height, b.height) for a, b in pairwise(tokens))
-
-
-def join(tokens: Sequence[Token]) -> BBox:
-    x0, y0, x1, y1 = zip(*(token.box for token in tokens), strict=True)
-    return min(x0), min(y0), max(x1), max(y1)
 
 
 def parse_date(text: str) -> str | None:
