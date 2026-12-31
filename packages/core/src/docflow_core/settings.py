@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     s3_access_key: SecretStr
     s3_secret_key: SecretStr
     s3_bucket: str
+    # Yalnızca http ile çalışan yerel ortamda kapatılır.
+    cookie_secure: bool = True
     log_level: str = "INFO"
 
 

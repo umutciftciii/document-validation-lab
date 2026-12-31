@@ -31,3 +31,4 @@ allowed = [
 dramatiq = "GNU Lesser General Public License v3 or later (LGPLv3+)"  # ADR-008
 psycopg = "LGPL-3.0-only"         # PostgreSQL sürücüsü; hem eşzamanlı hem asenkron çalışır
 psycopg-binary = "LGPL-3.0-only"
+psycopg-pool = "LGPL-3.0-only"    # aynı projenin bağlantı havuzu

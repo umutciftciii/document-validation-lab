@@ -1,7 +1,7 @@
 """Yerel demo verisi: iki tenant, her rolden bir kullanıcı, fatura şeması ve bir Flow.
 
 `python -m docflow_core.seed <invoice.v1.json>`. Tekrar çalıştırmak kayıt çoğaltmaz.
-Kullanıcıların parolası yoktur; giriş S0-5 ile gelir.
+Kullanıcıların ortak parolası DOCFLOW_DEMO_PASSWORD'dur; production'da çalıştırılmaz.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from docflow_core.db import tenant_transaction
+from docflow_core.passwords import hash_password, verify_password
 
 NAMESPACE = UUID("6f1d0c1e-4b0a-4b3e-9a55-0d0cf10a0001")
 TENANTS = ("Demo A", "Demo B")
@@ -27,7 +28,8 @@ def demo_id(*parts: str) -> UUID:
     return uuid5(NAMESPACE, "/".join(parts))
 
 
-def seed(connection: psycopg.Connection[Any], definition: dict[str, Any]) -> None:
+def seed(connection: psycopg.Connection[Any], definition: dict[str, Any], password: str) -> None:
+    password_hash = hash_password(password)
     for name in TENANTS:
         tenant_id = demo_id(name)
         slug = name.lower().replace(" ", "-")
@@ -42,6 +44,14 @@ def seed(connection: psycopg.Connection[Any], definition: dict[str, Any]) -> Non
                     "INSERT INTO user_account (id, email) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                     [user_id, f"{role}@{slug}.example"],
                 )
+                current = connection.execute(
+                    "SELECT password_hash FROM user_account WHERE id = %s", [user_id]
+                ).fetchone()
+                if current is None or not verify_password(current[0], password):
+                    connection.execute(
+                        "UPDATE user_account SET password_hash = %s WHERE id = %s",
+                        [password_hash, user_id],
+                    )
                 connection.execute(
                     "INSERT INTO membership VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
                     [tenant_id, user_id, role],
@@ -70,4 +80,4 @@ def seed(connection: psycopg.Connection[Any], definition: dict[str, Any]) -> Non
 if __name__ == "__main__":
     invoice = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     with psycopg.connect(os.environ["DOCFLOW_MIGRATION_DATABASE_URL"], autocommit=True) as db:
-        seed(db, invoice)
+        seed(db, invoice, os.environ["DOCFLOW_DEMO_PASSWORD"])

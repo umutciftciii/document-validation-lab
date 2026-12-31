@@ -1,7 +1,9 @@
-"""HTTP API girişi. İş uçları S0-5 ve sonrasında eklenir."""
+"""HTTP API girişi."""
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import partial
 from typing import Literal
 
@@ -15,9 +17,12 @@ from docflow_core.health import (
 from docflow_core.logs import configure_logging
 from docflow_core.settings import Settings, get_settings
 from fastapi import FastAPI, Response
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
+from docflow_api import api_keys, auth, errors, flows
 from docflow_api.access_log import AccessLogMiddleware
+from docflow_api.rate_limit import LoginLimiter
 
 # Kuyruk kapalıyken belge kabul edilebilir: outbox bekler (ADR-009). Bu yüzden zorunlu değildir.
 REQUIRED = frozenset({"postgres", "object_storage"})
@@ -33,9 +38,34 @@ class Readiness(BaseModel):
 
 
 def create_app(settings: Settings) -> FastAPI:
+    # Bağlantılar otomatik işlem açmaz: tenant bağlamı her işlemde yeniden kurulur.
+    pool = ConnectionPool(
+        settings.database_url.get_secret_value(),
+        kwargs={"autocommit": True, "connect_timeout": 2},
+        min_size=1,
+        max_size=10,
+        timeout=5,
+        check=ConnectionPool.check_connection,
+        open=False,
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        pool.open(wait=False)  # veritabanı kapalıyken de açılır; durumu readyz bildirir
+        try:
+            yield
+        finally:
+            pool.close()
+
     # Sözleşme packages/contracts altında elle yazılır; üretilen şema yayımlanmaz.
-    app = FastAPI(title="DocFlow AI", openapi_url=None)
+    app = FastAPI(title="DocFlow AI", openapi_url=None, lifespan=lifespan)
+    app.state.pool = pool
+    app.state.login_limiter = LoginLimiter(settings)
     app.add_middleware(AccessLogMiddleware)
+    errors.install(app)
+    app.include_router(auth.make_router(settings))
+    app.include_router(api_keys.router)
+    app.include_router(flows.router)
 
     @app.get("/healthz")
     def healthz() -> Health:
