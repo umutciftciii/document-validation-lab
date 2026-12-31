@@ -508,6 +508,9 @@ paths:
       tags: [Documents]
       operationId: getDocumentPage
       summary: Sayfanın sunucuda üretilen PNG önizlemesi
+      description: |
+        `bbox` değerleri bu görüntüye göredir. Belge işlenmeden önce ve işleme başarısızsa 409
+        `RESULT_NOT_READY` döner; belgede olmayan sayfa 404'tür.
       x-sprint: 1
       x-scope: documents:read
       x-roles: [owner, admin, reviewer, developer, viewer]
