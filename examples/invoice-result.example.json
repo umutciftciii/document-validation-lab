@@ -1,0 +1,58 @@
+{
+  "document_id": "doc_demo_001",
+  "status": "needs_review",
+  "verified": false,
+  "document_type": "invoice",
+  "schema_version": "invoice-v1",
+  "fields": {
+    "supplier_name": {
+      "value": "Örnek Teknoloji A.Ş.",
+      "confidence": null,
+      "page": 1,
+      "source_excerpt": "Örnek Teknoloji A.Ş.",
+      "validation": {
+        "passed": true
+      }
+    },
+    "invoice_number": {
+      "value": "INV-2026-001",
+      "confidence": null,
+      "page": 1,
+      "source_excerpt": "INV-2026-001",
+      "validation": {
+        "passed": true
+      }
+    },
+    "subtotal": {
+      "value": "1000.00",
+      "confidence": null,
+      "page": 1,
+      "source_excerpt": "Ara Toplam 1.000,00",
+      "validation": {
+        "passed": true
+      }
+    },
+    "tax_total": {
+      "value": "200.00",
+      "confidence": null,
+      "page": 1,
+      "source_excerpt": "KDV 200,00",
+      "validation": {
+        "passed": true
+      }
+    },
+    "total": {
+      "value": "1201.00",
+      "confidence": null,
+      "page": 1,
+      "source_excerpt": "Toplam 1.201,00",
+      "validation": {
+        "passed": false,
+        "reason": "TOTAL_MISMATCH"
+      }
+    }
+  },
+  "warnings": [
+    "TOTAL_MISMATCH"
+  ]
+}
