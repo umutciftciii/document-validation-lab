@@ -21,7 +21,8 @@ from docflow_worker.layers.extraction.mock import MockExtractor
 from docflow_worker.layers.validation.basic import BasicValidator
 from PIL import Image
 
-from tests.samples.generate import Sample, generate
+from tests.ocr_benchmark.score import was_read
+from tests.samples.generate import MIME, Sample, generate
 from tests.samples.others import make_waybill
 
 from .client import CONTRACTS, PDF, SPEC, A, Client, assert_matches_contract, code
@@ -437,7 +438,7 @@ def test_worker_without_lease_cannot_write(
         assert second is not None
         assert second.run == 2
         schema_id, schema = jobs.load_schema(app, second)
-        empty = MockExtractor().extract(DocumentText(source="ocr", pages=[]), schema)
+        empty = MockExtractor().extract(DocumentText(pages=[]), schema)
         result = BasicValidator().validate(empty, schema)
         outcome = jobs.Outcome(2, "invoice", schema_id, result, VERSIONS)
         for write in (
@@ -481,3 +482,43 @@ def test_files_are_opened_within_limits_in_the_image(stack: Stack) -> None:
     )
     output = stack.compose("exec", "-T", "worker", "python", "-c", source)
     assert output.split() == ["BlockingIOError", "MemoryError"]
+
+
+READ = """
+import json, sys
+from pathlib import Path
+from tempfile import TemporaryFile
+from docflow_contracts.layers import SourceFile
+from docflow_core.settings import get_settings
+from docflow_worker.backends import OCR
+
+settings = get_settings()
+with TemporaryFile() as file:
+    file.write(sys.stdin.buffer.read())
+    file.seek(0)
+    source = SourceFile(file, sys.argv[1], b"", int(sys.argv[2]))
+    print(OCR["local"](settings).read(source).model_dump_json())
+"""
+
+
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [
+        ("11-sikisik-cok-sayfali", "text_layer"),
+        ("18-english-cok-sayfali", "ocr"),
+        ("09-bantli-tevkifat", "ocr"),
+        ("05-klasik-cok-oranli", "ocr"),
+    ],
+)
+def test_documents_are_read_in_the_image(stack: Stack, name: str, source: str) -> None:
+    """T02'nin OCR kısmı: imajdaki model, root olmayan kullanıcı ve konteyner bellek sınırı."""
+    sample = next(sample for sample in generate() if sample.name == name)
+    command = ["exec", "-T", "worker", "python", "-c", READ, MIME[sample.format], str(sample.pages)]
+    text = DocumentText.model_validate_json(stack.compose(*command, stdin=sample.content))
+    assert [(page.number, page.source) for page in text.pages] == [
+        (number, source) for number in range(1, sample.pages + 1)
+    ]
+    cells = [*sample.fields.values(), *(cell for row in sample.rows for cell in row.values())]
+    read = [was_read(cell, text) for cell in cells if cell.raw is not None]
+    # Yapay bozulmuş fotoğrafta tek harf yanlış okunabilir (docs/09).
+    assert sum(read) >= 0.97 * len(read)

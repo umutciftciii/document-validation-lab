@@ -10,6 +10,15 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/venv PATH=/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PADDLE_PDX_CACHE_HOME=/models
+# Ürün imajıyla aynı modeller (infra/docker/python.Dockerfile).
+WORKDIR /ocr-models
+ADD --chmod=444 --checksum=sha256:a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d \
+    https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx \
+    PP-OCRv5_mobile_det.onnx
+ADD --chmod=444 --checksum=sha256:7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498 \
+    https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx \
+    latin_PP-OCRv5_mobile_rec.onnx
+ENV DOCFLOW_OCR_MODELS=/ocr-models
 WORKDIR /src
 COPY . .
 # Seti ve metin katmanını üreten paketler kilitteki sürümde kalır; gerisini PaddleOCR belirler.

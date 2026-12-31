@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 PREPROCESS_SECONDS = 30
 # Kilit süresi için; uygulama kendi sınırını bundan kısa tutar.
 LAYER_SECONDS = 60
+OCR_SECONDS = 180  # metin katmanı, ardından görüntüler
 
 
 def process(
@@ -90,7 +91,7 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
             raise RuntimeError("depodaki dosya yüklenen dosya değil")
         page_count = render_pages(objects, job, content)
 
-        jobs.enter_stage(connection, job, "ocr", LAYER_SECONDS)
+        jobs.enter_stage(connection, job, "ocr", OCR_SECONDS)
         content.seek(0)
         text = layers.ocr.read(SourceFile(content, job.mime_type, job.sha256, page_count))
 

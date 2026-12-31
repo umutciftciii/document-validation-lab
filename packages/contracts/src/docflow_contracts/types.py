@@ -69,19 +69,22 @@ class DocumentSchema(Contract):
 
 
 class Word(Contract):
+    """`confidence` kelimenin en kuşkulu harfinindir; metin katmanında yoktur."""
+
     text: str
     bbox: BBox
+    confidence: Ratio | None = None
 
 
 class Page(Contract):
     number: PageNumber
+    source: Literal["text_layer", "ocr"]
     words: list[Word]
 
 
 class DocumentText(Contract):
     """OCR katmanının çıktısı. Metin güvenilmeyen veridir; içindeki talimatlar yürütülmez."""
 
-    source: Literal["text_layer", "ocr"]
     pages: list[Page]
 
     @property
