@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import io
+import json
 from collections.abc import Iterator
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx2
 import psycopg
 import pytest
 import redis
@@ -17,27 +19,18 @@ from docflow_worker import jobs
 from docflow_worker.dispatcher import ACTOR
 from docflow_worker.layers.extraction.mock import MockExtractor
 from docflow_worker.layers.validation.basic import BasicValidator
-from reportlab.pdfgen.canvas import Canvas
+from PIL import Image
 
 from tests.samples.generate import Sample, generate
 from tests.samples.others import make_waybill
 
-from .client import PDF, A, Client
+from .client import CONTRACTS, PDF, SPEC, A, Client, assert_matches_contract, code
+from .client import readable_pdf as pdf
 from .conftest import Stack, eventually
 
 pytestmark = pytest.mark.stack
 
 type Admin = psycopg.Connection[Any]
-
-
-def pdf(pages: int = 1, **options: Any) -> bytes:
-    buffer = io.BytesIO()
-    canvas = Canvas(buffer, **options)
-    for _ in range(pages):
-        canvas.drawString(72, 72, "sentetik")
-        canvas.showPage()
-    canvas.save()
-    return buffer.getvalue()
 
 
 GOOD = pdf(2)
@@ -204,6 +197,104 @@ def test_other_document_type_is_not_extracted(client: Client, admin: Admin) -> N
         "REVIEW_REQUIRED_BY_POLICY",
         "UNSUPPORTED_DOCUMENT_TYPE",
     ]
+
+
+# --- Sonuç ve sayfa uçları ---
+
+
+def get(client: Client, document: str, path: str) -> httpx2.Response:
+    return client.call("GET", f"/v1/documents/{document}/{path}", client.session(A))
+
+
+def flat(result: dict[str, Any]) -> dict[str, Any]:
+    cells = dict(result["fields"])
+    for table, rows in result["tables"].items():
+        for index, row in enumerate(rows):
+            cells |= {f"{table}[{index}].{name}": cell for name, cell in row.items()}
+    return cells
+
+
+def test_result_shows_what_was_stored(client: Client, admin: Admin) -> None:
+    samples = sorted(generate(), key=lambda s: (s.pages, len(s.rows)))
+    sample = samples[-1]  # çok sayfalı ve en çok kalemli
+    assert len(sample.rows) > 10  # satır 10, satır 2'den sonra gelmeli
+    mime_type = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}[sample.format]
+    document = upload(client, sample.content, mime_type)
+    finished(client, document)
+    response = get(client, document, "result")
+    assert_matches_contract(response, SPEC["paths"]["/v1/documents/{document_id}/result"]["get"])
+    body = response.json()
+    cells = flat(body)
+    assert {
+        path: (
+            cell["value"],
+            cell["missing_reason"],
+            cell["raw_value"],
+            cell["evidence"] and cell["evidence"]["page"],
+        )
+        for path, cell in cells.items()
+    } == expected(sample)
+    schema = json.loads((CONTRACTS / "schemas/invoice.v1.json").read_text(encoding="utf-8"))
+    assert list(body["fields"]) == [field["name"] for field in schema["fields"]]
+    located = [c["evidence"]["bbox"] for c in cells.values() if c["evidence"]]
+    assert located
+    assert all(x0 < x1 and y0 < y1 for x0, y0, x1, y1 in located)
+    assert (body["job_id"], body["versions"]) == (str(job_row(admin, document)["id"]), VERSIONS)
+    assert (body["status"], body["verified"], body["revision"]) == ("needs_review", False, 1)
+    assert body["schema"] == {"name": "invoice", "version": 1}
+
+
+def test_unsupported_type_has_no_fields(client: Client) -> None:
+    document = upload(client, make_waybill()[0])
+    finished(client, document)
+    response = get(client, document, "result")
+    assert_matches_contract(response, SPEC["paths"]["/v1/documents/{document_id}/result"]["get"])
+    body = response.json()
+    assert (body["document_type"], body["fields"], body["tables"]) == ("other", {}, {})
+
+
+def test_latest_revision_is_returned(client: Client, admin: Admin) -> None:
+    document = upload(client)
+    finished(client, document)
+    admin.execute(
+        "INSERT INTO extraction (tenant_id, document_id, job_id, schema_version_id, revision,"
+        " status, verified_at) SELECT tenant_id, document_id, job_id, schema_version_id, 2,"
+        " 'approved', now() FROM extraction WHERE document_id = %s",
+        [document],
+    )
+    body = get(client, document, "result").json()
+    assert (body["revision"], body["status"], body["verified"]) == (2, "approved", True)
+
+
+def test_pages_are_png_and_deterministic(client: Client) -> None:
+    document = upload(client, pdf(2))
+    finished(client, document)
+    first, second = (get(client, document, f"pages/{page}") for page in (1, 2))
+    for response in (first, second):
+        assert response.status_code == 200
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        with Image.open(io.BytesIO(response.content), formats=["PNG"]) as image:
+            assert max(image.size) == 1600
+    for page in ("0", "3", "11", "-1", "x", "1.png"):
+        assert code(get(client, document, f"pages/{page}")) == (404, "NOT_FOUND"), page
+
+
+def test_results_before_and_without_success(client: Client, stack: Stack, admin: Admin) -> None:
+    failed = upload(client, PDF)
+    finished(client, failed)
+    stack.compose("stop", "worker")
+    try:
+        waiting = upload(client)
+        for document in (failed, waiting):
+            for path in ("result", "pages/1"):
+                assert code(get(client, document, path)) == (409, "RESULT_NOT_READY")
+    finally:
+        stack.compose("start", "worker")
+    finished(client, waiting)
+    for change in ("deleted_at = now()", "deleted_at = NULL, expires_at = now()"):
+        admin.execute(f"UPDATE document SET {change} WHERE id = %s", [waiting])  # noqa: S608
+        for path in ("result", "pages/1"):
+            assert code(get(client, waiting, path)) == (410, "DOCUMENT_GONE")
 
 
 # --- Kayıp ve tekrar ---

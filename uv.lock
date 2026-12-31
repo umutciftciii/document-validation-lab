@@ -389,6 +389,7 @@ name = "docflow-api"
 version = "0.0.0"
 source = { editable = "apps/api" }
 dependencies = [
+    { name = "docflow-contracts" },
     { name = "docflow-core" },
     { name = "fastapi" },
     { name = "python-multipart" },
@@ -397,6 +398,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "docflow-contracts", editable = "packages/contracts" },
     { name = "docflow-core", editable = "packages/core" },
     { name = "fastapi", specifier = ">=0.120" },
     { name = "python-multipart", specifier = ">=0.0.20" },

@@ -5,6 +5,7 @@ Uçlar uygulamadan okunur. `CASES` içinde karşılığı olmayan yeni uç testi
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -43,21 +44,18 @@ CASES = {
     ("GET", "/v1/documents"): Case(200),
     ("POST", "/v1/documents"): Case(202, upload=True),
     ("GET", "/v1/documents/{document_id}"): Case(200, target=lambda c, t: c.document(t)),
+    ("GET", "/v1/documents/{document_id}/result"): Case(200, target=lambda c, t: c.processed(t)),
+    ("GET", "/v1/documents/{document_id}/pages/{page}"): Case(
+        200, target=lambda c, t: c.processed(t)
+    ),
     ("GET", "/v1/flows"): Case(200),
     ("GET", "/v1/flows/{flow_id}"): Case(200, target=lambda c, t: str(demo_id(t, "flow"))),
-}
-# apps/api/tests/test_access.py ile aynı; S1-4 ile boşalır.
-PENDING = {
-    ("GET", "/v1/documents/{document_id}/result"),
-    ("GET", "/v1/documents/{document_id}/pages/{page}"),
 }
 OPERATIONS = {
     (method.upper(), path): operation
     for path, item in SPEC["paths"].items()
     for method, operation in item.items()
-    if operation["x-sprint"] <= 1
-    and operation.get("security") != []
-    and (method.upper(), path) not in PENDING
+    if operation["x-sprint"] <= 1 and operation.get("security") != []
 }
 every_operation = pytest.mark.parametrize("key", OPERATIONS, ids=lambda k: f"{k[0]} {k[1]}")
 
@@ -67,13 +65,14 @@ def run(
 ) -> httpx2.Response:
     method, template = key
     case = CASES[key]
-    path = template
     if case.upload:
         return client.upload(headers, tenant=tenant)
-    if case.target is not None:
-        start, _, rest = template.partition("{")
-        path = start + case.target(client, tenant) + rest.partition("}")[2]
-    return client.call(method, path, headers, case.body)
+    target = "" if case.target is None else case.target(client, tenant)
+    return client.call(method, fill(template, target), headers, case.body)
+
+
+def fill(template: str, identifier: str) -> str:
+    return re.sub(r"\{\w+_id\}", identifier, template).replace("{page}", "1")
 
 
 # --- Her uç için ---
@@ -144,7 +143,7 @@ def test_other_tenants_records_are_hidden(client: Client, key: tuple[str, str]) 
         for headers in credentials:
             assert code(run(client, key, headers, tenant=B)) == (404, "NOT_FOUND")
             assert run(client, key, headers, tenant=A).status_code == CASES[key].success
-            random = client.call(key[0], f"{key[1].partition('{')[0]}{uuid4()}", headers)
+            random = client.call(key[0], fill(key[1], str(uuid4())), headers)
             assert code(random) == (404, "NOT_FOUND")
     elif CASES[key].upload:
         for headers in credentials:

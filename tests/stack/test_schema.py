@@ -228,9 +228,8 @@ def test_application_role_lacks_privilege(app: Connection, statement: str) -> No
 
 def test_dispatcher_sees_only_queue_data(stack: Stack, documents: dict[UUID, UUID]) -> None:
     with connect(stack, "docflow_dispatcher", "DOCFLOW_DISPATCHER_PASSWORD") as connection:
-        rows = connection.execute(
-            "SELECT DISTINCT tenant_id FROM outbox_event WHERE dispatched_at IS NULL"
-        )
+        # Çalışan gönderici kayıtları her an işaretleyebilir; `dispatched_at` aranmaz.
+        rows = connection.execute("SELECT DISTINCT tenant_id FROM outbox_event")
         assert {A, B} <= {row[0] for row in rows}
         with connection.transaction():
             connection.execute("SELECT id FROM outbox_event FOR UPDATE SKIP LOCKED")
