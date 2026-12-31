@@ -7,15 +7,18 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import subprocess
 from collections.abc import Callable, Iterator
 from importlib import import_module
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 import pypdfium2
 from docflow_contracts.layers import OcrAdapter, SourceFile
 from docflow_contracts.types import BBox, DocumentText, Page, Word
+from docflow_worker.layers.ocr.local import LocalOcr
 from PIL import Image, ImageOps
 
 DPI = 300
@@ -66,17 +69,19 @@ class TextLayer:
 
     def read(self, file: SourceFile) -> DocumentText:
         if file.mime_type != "application/pdf":
-            pages = [Page(number=n, words=[]) for n in range(1, file.page_count + 1)]
-            return DocumentText(source="text_layer", pages=pages)
+            pages = [
+                Page(number=n, source="text_layer", words=[]) for n in range(1, file.page_count + 1)
+            ]
+            return DocumentText(pages=pages)
         document = pypdfium2.PdfDocument(file.content)
         try:
             pages = [
-                Page(number=number, words=self._words(page))
+                Page(number=number, source="text_layer", words=self._words(page))
                 for number, page in enumerate(document, start=1)
             ]
         finally:
             document.close()
-        return DocumentText(source="text_layer", pages=pages)
+        return DocumentText(pages=pages)
 
     def _words(self, page: Any) -> list[Word]:
         width, height = page.get_size()
@@ -113,8 +118,8 @@ class Tesseract:
                 x, y = int(row["left"]), int(row["top"])
                 box = ratio((x, y, x + int(row["width"]), y + int(row["height"])), image.size)
                 words.append(Word(text=row["text"].strip(), bbox=box))
-            pages.append(Page(number=number, words=words))
-        return DocumentText(source="ocr", pages=pages)
+            pages.append(Page(number=number, source="ocr", words=words))
+        return DocumentText(pages=pages)
 
 
 class Paddle:
@@ -137,11 +142,18 @@ class Paddle:
             words = []
             for text, box in zip(result["rec_texts"], result["rec_boxes"], strict=True):
                 words += split(text, ratio(tuple(float(edge) for edge in box), image.size))
-            pages.append(Page(number=number, words=words))
-        return DocumentText(source="ocr", pages=pages)
+            pages.append(Page(number=number, source="ocr", words=words))
+        return DocumentText(pages=pages)
+
+
+def product(dpi: int) -> Callable[[], OcrAdapter]:
+    """Ürünün okuyucusu, kendi yalıtılmış süreciyle."""
+    return lambda: LocalOcr(Path(os.environ["DOCFLOW_OCR_MODELS"]), dpi)
 
 
 ENGINES: dict[str, Callable[[], OcrAdapter]] = {
+    "urun-200dpi": product(200),
+    "urun-300dpi": product(300),
     "metin-katmani": TextLayer,
     # Sayfa bölme kipi sonucu çok değiştirir; seçim ayar setine bakılarak yapılır.
     "tesseract-psm3": lambda: Tesseract(3),

@@ -77,17 +77,17 @@ class Stack:
     def owner_url(self) -> str:
         return self.database_url("docflow_owner", "DOCFLOW_OWNER_PASSWORD")
 
-    def compose(self, *args: str) -> str:
+    def compose(self, *args: str, stdin: bytes | None = None) -> str:
         result = subprocess.run(  # noqa: S603
             ["docker", "compose", "--project-name", PROJECT, *args],  # noqa: S607
             cwd=ROOT,
             env=os.environ | self.values,
+            input=stdin,
             capture_output=True,
-            text=True,
             check=False,
         )
-        assert result.returncode == 0, result.stderr[-3000:]
-        return result.stdout
+        assert result.returncode == 0, result.stderr.decode(errors="replace")[-3000:]
+        return result.stdout.decode()
 
     def up(self, *options: str) -> None:
         self.compose("up", "--detach", "--wait", "--wait-timeout", "120", *options)

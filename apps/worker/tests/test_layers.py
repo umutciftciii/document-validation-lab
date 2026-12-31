@@ -69,10 +69,12 @@ def violations(package: Path, allowed: tuple[str, ...]) -> list[str]:
 def test_layers_know_only_the_contracts() -> None:
     """ADR-010. Katman başka katmanı, depoyu, veritabanını veya kuyruğu içe aktaramaz."""
     packages = {p.name for p in LAYERS.iterdir() if (p / "__init__.py").exists()}
+    # Güvenilmeyen dosyayı açmanın ortak yolu; katman bilgisi taşımaz.
+    isolation = [f"docflow_worker.{name}" for name in ("errors", "inspect_file", "isolation")]
     assert packages == {"ocr", "classification", "extraction", "validation"}
     for name in packages:
         own = f"docflow_worker.layers.{name}"
-        assert violations(LAYERS / name, ("docflow_contracts", own)) == []
+        assert violations(LAYERS / name, ("docflow_contracts", own, *isolation)) == []
 
 
 def test_contracts_depend_on_nothing_of_ours() -> None:
@@ -117,8 +119,8 @@ def unknown_text() -> DocumentText:
 
 
 def words(*texts: str) -> DocumentText:
-    page = Page(number=1, words=[Word(text=t, bbox=BOX) for t in texts])
-    return DocumentText(source="ocr", pages=[page])
+    page = Page(number=1, source="ocr", words=[Word(text=t, bbox=BOX) for t in texts])
+    return DocumentText(pages=[page])
 
 
 def test_unknown_document_matches_the_contract_example() -> None:

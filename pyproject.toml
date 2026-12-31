@@ -56,7 +56,7 @@ files = ["apps", "packages", "scripts", "tests"]
 exclude = ["node_modules", "\\.next"]
 
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*", "pypdfium2.*", "reportlab.*"]
+module = ["cv2.*", "onnxruntime.*", "boto3.*", "botocore.*", "pypdfium2.*", "reportlab.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
