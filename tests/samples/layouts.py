@@ -73,6 +73,7 @@ class Cell:
     missing_reason: str | None = None
     page: int | None = None
     box: Box | None = None
+    accepted: tuple[str, ...] = ()  # aynı ölçüde doğru sayılan başka değerler
 
 
 @dataclass(frozen=True)
