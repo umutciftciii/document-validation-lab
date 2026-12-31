@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "overlay": {
+    "description": "Paths owned by this repository. Source files at these paths are replaced, never copied.",
+    "prefixes": {
+      ".github/": "workflow of this repository",
+      ".validation/": "export rules, tool and manifest",
+      "README.md": "repository readme",
+      "SECURITY.md": "vulnerability reporting"
+    }
+  },
+  "exclude": {
+    "description": "Source paths that are never exported (glob, matched against the full path).",
+    "patterns": {
+      "docs/**": "plans, decisions and notes",
+      "CLAUDE.md": "local tooling",
+      "**/CLAUDE.md": "local tooling",
+      ".claude/**": "local tooling",
+      "**/.env": "local secrets",
+      "**/.env.*": "local secrets (the committed example is re-included below)"
+    }
+  },
+  "include": {
+    "description": "Exceptions to the exclusions above, needed by tests or CI.",
+    "paths": {
+      ".env.example": "placeholder values only"
+    }
+  },
+  "forbidden_paths": {
+    "description": "Export fails closed if an included path matches one of these.",
+    "patterns": {
+      "**/*.pem": "certificate or key",
+      "**/*.key": "private key",
+      "**/*.p12": "key store",
+      "**/*.pfx": "key store",
+      "**/id_rsa*": "ssh key",
+      "**/*.sqlite": "database file",
+      "**/*.db": "database file",
+      "**/*.dump": "database dump",
+      "**/*.sql.gz": "database dump",
+      "**/*.zip": "archive",
+      "**/*.docx": "office document",
+      "**/*.xlsx": "office document",
+      "**/*.pdf": "document",
+      "**/*.csv": "tabular data export"
+    }
+  },
+  "forbidden_content": {
+    "description": "Export fails closed if an exported file matches one of these (Python regular expressions). Personal-data patterns are added from the source repository.",
+    "patterns": {
+      "private-key-block": "-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----",
+      "github-token": "\\b(ghp|gho|ghs|ghu|ghr|github_pat)_[A-Za-z0-9_]{20,}",
+      "aws-key": "\\b(AKIA|ASIA)[0-9A-Z]{16}\\b",
+      "signed-jwt": "\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{20,}",
+      "anthropic-or-openai-key": "\\bsk-[A-Za-z0-9_-]{20,}",
+      "google-api-key": "\\bAIza[A-Za-z0-9_-]{35}\\b"
+    }
+  }
+}

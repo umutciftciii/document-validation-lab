@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1" # weekly: newly published vulnerabilities
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The exact commit on pull requests, not GitHub's merge commit: the gate looks it up by tree.
+  CHECKOUT_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  manifest:
+    name: Manifest and secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      snapshot: ${{ steps.manifest.outputs.snapshot }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          fetch-depth: 0 # the secret scan reads the full history
+          persist-credentials: false
+      - name: Snapshot matches its manifest
+        id: manifest
+        run: |
+          if [[ ! -e .validation/source.json ]]; then
+            # Only the bootstrap commit has no snapshot; stray source files must not pass as one.
+            stray="$(git ls-files | grep -vE '^(\.github/|\.validation/|README\.md$|SECURITY\.md$)' || true)"
+            [[ -z "$stray" ]] || { echo "::error::source files without a manifest"; exit 1; }
+            echo "snapshot=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 -I .validation/export.py check-manifest
+          echo "snapshot=true" >>"$GITHUB_OUTPUT"
+      - name: Secret scan (full history)
+        if: steps.manifest.outputs.snapshot == 'true'
+        run: make secrets
+
+  checks:
+    name: Lint, types, tests, build, licences, vulnerabilities
+    needs: manifest
+    if: needs.manifest.outputs.snapshot == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: make setup
+      - run: make lint
+      - run: make typecheck
+      - run: make test
+      - run: make build
+      - run: make audit
+
+  result:
+    name: CI result
+    needs: [manifest, checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SNAPSHOT: ${{ needs.manifest.outputs.snapshot }}
+          MANIFEST: ${{ needs.manifest.result }}
+          CHECKS: ${{ needs.checks.result }}
+        run: |
+          echo "snapshot=$SNAPSHOT manifest=$MANIFEST checks=$CHECKS"
+          [[ "$MANIFEST" == success ]] || exit 1
+          if [[ "$SNAPSHOT" == false ]]; then
+            [[ "$CHECKS" == skipped ]]
+          else
+            [[ "$CHECKS" == success ]]
+          fi
