@@ -5,9 +5,10 @@ description = "API ve worker'ın paylaştığı alan kodu."
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "alembic>=1.16",
+  "argon2-cffi>=25.1",
   "boto3>=1.40",
   "dramatiq[redis]>=2.2.1,<3",
-  "psycopg[binary]>=3.2",
+  "psycopg[binary,pool]>=3.2",
   "pydantic-settings>=2.10",
 ]
 
