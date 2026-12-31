@@ -27,8 +27,8 @@ A, B = (demo_id(name) for name in TENANTS)
 GLOBAL_TABLES = {"tenant", "user_account"}
 
 ROWS = """
-INSERT INTO session (tenant_id, user_id, token_hash, csrf_hash, expires_at)
-  VALUES (%(tenant)s, %(user)s, decode(md5(random()::text), 'hex'), '\\x00', now());
+INSERT INTO session (tenant_id, user_id, token_hash, expires_at)
+  VALUES (%(tenant)s, %(user)s, decode(md5(random()::text), 'hex'), now());
 INSERT INTO api_key (tenant_id, name, prefix, secret_hash, scopes)
   VALUES (%(tenant)s, 'test', %(tenant)s::text, '\\x00', '{documents:read}');
 INSERT INTO document (id, tenant_id, flow_id, filename, mime_type, byte_size, sha256,
@@ -218,6 +218,7 @@ def test_cross_tenant_foreign_key_is_rejected(
         "INSERT INTO tenant (name) VALUES ('x')",
         "ALTER TABLE document DISABLE ROW LEVEL SECURITY",
         "SET ROLE docflow_owner",
+        "SET ROLE docflow_auth",
     ],
 )
 def test_application_role_lacks_privilege(app: Connection, statement: str) -> None:
@@ -333,7 +334,7 @@ def test_migration_and_seed_round_trip(stack: Stack, admin: Connection) -> None:
             assert tables(connection) == created
             invoice = json.loads((CONTRACTS / "schemas" / "invoice.v1.json").read_text("utf-8"))
             for _ in range(2):
-                seed(connection, invoice)
+                seed(connection, invoice, "demo")
             assert count(connection, "user_account") == 10
             with tenant_transaction(connection, A):
                 assert count(connection, "flow") == 1

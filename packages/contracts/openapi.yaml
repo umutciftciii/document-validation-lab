@@ -9,6 +9,7 @@ info:
     - `x-scope`: API anahtarında gereken kapsam. `null` ise uç yalnızca oturumla kullanılır.
     - `x-roles`: oturumla erişebilen roller.
     - Başka tenant'a ait kayıt her zaman 404 döner.
+    - Veritabanı yanıt vermezse her uç 503 `SERVICE_UNAVAILABLE` dönebilir.
     - Zaman damgaları UTC ve ISO-8601, ondalık sayılar metin olarak taşınır.
   license:
     name: Proprietary
@@ -62,6 +63,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '422': {$ref: '#/components/responses/ValidationError'}
         '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
   /v1/auth/logout:
     post:
       tags: [Auth]
@@ -121,6 +123,7 @@ paths:
                   next_cursor: {$ref: '#/components/schemas/NextCursor'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
     post:
       tags: [ApiKeys]
       operationId: createApiKey
@@ -187,7 +190,7 @@ paths:
       tags: [Flows]
       operationId: listFlows
       summary: Flow listesi
-      x-sprint: 1
+      x-sprint: 0
       x-scope: flows:read
       x-roles: [owner, admin, reviewer, developer, viewer]
       parameters:
@@ -208,6 +211,7 @@ paths:
                   next_cursor: {$ref: '#/components/schemas/NextCursor'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
     post:
       tags: [Flows]
       operationId: createFlow
@@ -236,7 +240,7 @@ paths:
       tags: [Flows]
       operationId: getFlow
       summary: Flow ayrıntısı
-      x-sprint: 1
+      x-sprint: 0
       x-scope: flows:read
       x-roles: [owner, admin, reviewer, developer, viewer]
       parameters:
@@ -877,6 +881,9 @@ components:
         Retry-After:
           schema: {type: integer, minimum: 1}
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    ServiceUnavailable:
+      description: Veritabanı veya giriş sınırlayıcı yanıt vermiyor; istek yeniden denenebilir
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
 
   schemas:
     NextCursor:
@@ -904,6 +911,7 @@ components:
         - PROCESSING_TIMEOUT
         - EXTRACTION_INVALID
         - PROVIDER_UNAVAILABLE
+        - SERVICE_UNAVAILABLE
         - INTERNAL_ERROR
     Error:
       type: object
