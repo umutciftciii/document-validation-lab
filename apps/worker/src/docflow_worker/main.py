@@ -12,6 +12,7 @@ from docflow_core.settings import get_settings
 from docflow_core.storage import ObjectStore
 
 from docflow_worker import pipeline
+from docflow_worker.backends import make_layers
 from docflow_worker.dispatcher import ACTOR
 from docflow_worker.heartbeat import Heartbeat, connect
 
@@ -22,12 +23,13 @@ logger = logging.getLogger(__name__)
 broker = make_broker(settings, Heartbeat(settings))
 dramatiq.set_broker(broker)
 objects = ObjectStore(settings)
+layers = make_layers(settings)
 
 
 # Yeniden denemeyi Dramatiq değil veritabanı yönetir; sayaç worker ölse de korunur (ADR-008).
 @dramatiq.actor(queue_name=QUEUE, actor_name=ACTOR, max_retries=0)
 def process_document(tenant_id: str, job_id: str) -> None:
-    pipeline.process(settings, objects, UUID(tenant_id), UUID(job_id))
+    pipeline.process(settings, objects, layers, UUID(tenant_id), UUID(job_id))
 
 
 @dramatiq.actor(queue_name=QUEUE, actor_name="probe", max_retries=0)

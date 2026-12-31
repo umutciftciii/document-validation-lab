@@ -1,0 +1,45 @@
+"""Ayardaki ada göre katman uygulaması seçer. Biri çalışmazsa ötekine sessizce geçilmez."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from docflow_contracts.layers import ClassifierAdapter, ExtractorAdapter, OcrAdapter, Validator
+from docflow_core.settings import Settings
+
+from docflow_worker.layers.classification.mock import MockClassifier
+from docflow_worker.layers.extraction.mock import MockExtractor
+from docflow_worker.layers.ocr.mock import MockOcr
+from docflow_worker.layers.validation.basic import BasicValidator
+
+OCR: Mapping[str, type[OcrAdapter]] = {"mock": MockOcr}
+CLASSIFIERS: Mapping[str, type[ClassifierAdapter]] = {"mock": MockClassifier}
+EXTRACTORS: Mapping[str, type[ExtractorAdapter]] = {"mock": MockExtractor}
+
+
+@dataclass(frozen=True)
+class Layers:
+    ocr: OcrAdapter
+    classifier: ClassifierAdapter
+    extractor: ExtractorAdapter
+    validator: Validator
+
+    @property
+    def versions(self) -> dict[str, str]:
+        return {
+            "ocr": self.ocr.version,
+            "classifier": self.classifier.version,
+            "extractor": self.extractor.version,
+            "validator": self.validator.version,
+        }
+
+
+def make_layers(settings: Settings) -> Layers:
+    """Bilinmeyen ad worker'ı açılışta durdurur."""
+    return Layers(
+        OCR[settings.ocr_backend](),
+        CLASSIFIERS[settings.classifier_backend](),
+        EXTRACTORS[settings.extractor_backend](),
+        BasicValidator(),
+    )

@@ -16,6 +16,7 @@ from pathlib import Path
 from random import Random
 from typing import Any
 
+from . import others
 from .invoices import Invoice, Scenario, make_invoice
 from .layouts import BLIND, LAYOUTS, Cell, Renderer
 from .scan import QUALITIES, scan, to_jpeg, to_pdf, to_png
@@ -182,3 +183,6 @@ def write(folder: Path, seed: int = SEED) -> int:
 if __name__ == "__main__":
     target = Path(sys.argv[1] if len(sys.argv) > 1 else "samples")
     print(f"{write(target)} belge: {target}")
+    # Ölçüm kümesine girmez; desteklenmeyen belge akışını denemek içindir.
+    (target / "diger").mkdir(exist_ok=True)
+    (target / "diger" / others.NAME).write_bytes(others.make_waybill()[0])

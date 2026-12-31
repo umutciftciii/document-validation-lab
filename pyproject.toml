@@ -26,7 +26,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "packages/core"]
+members = ["apps/api", "apps/worker", "packages/contracts", "packages/core"]
 
 [tool.ruff]
 line-length = 100
@@ -50,7 +50,7 @@ strict = true
 untyped_calls_exclude = ["dramatiq"] # tiplerini kısmen bildiriyor
 plugins = ["pydantic.mypy"]
 explicit_package_bases = true
-mypy_path = ["apps/api/src", "apps/worker/src", "packages/core/src"]
+mypy_path = ["apps/api/src", "apps/worker/src", "packages/contracts/src", "packages/core/src"]
 files = ["apps", "packages", "scripts", "tests"]
 exclude = ["node_modules", "\\.next"]
 

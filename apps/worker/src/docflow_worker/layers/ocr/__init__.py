@@ -1,0 +1,1 @@
+"""Dosya → metin ve konum."""

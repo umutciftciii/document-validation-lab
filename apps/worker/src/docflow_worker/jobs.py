@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
+from docflow_contracts.types import DocumentSchema, ValidatedExtraction, ValidatedField
 from docflow_core.db import tenant_transaction
 from psycopg.types.json import Jsonb
 
@@ -33,13 +34,23 @@ class Job:
     run: int
     object_key: str
     sha256: bytes
+    mime_type: str
+
+
+@dataclass(frozen=True)
+class Outcome:
+    page_count: int
+    document_type: str
+    schema_id: UUID
+    result: ValidatedExtraction
+    versions: dict[str, str]
 
 
 def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
     """İşi kilitler. İş bitmişse, başkasındaysa veya hakkı dolmuşsa None döner."""
     with tenant_transaction(connection, tenant_id):
         row = connection.execute(
-            "SELECT j.document_id, j.runs, d.object_key, d.sha256,"
+            "SELECT j.document_id, j.runs, d.object_key, d.sha256, d.mime_type,"
             "  d.deleted_at IS NOT NULL OR d.expires_at <= now()"
             " FROM processing_job j JOIN document d ON d.id = j.document_id"
             " WHERE j.id = %s"
@@ -49,11 +60,11 @@ def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
         ).fetchone()
         if row is None:
             return None
-        document_id, runs, object_key, sha256, gone = row
+        document_id, runs, object_key, sha256, mime_type, gone = row
         if gone:
             _close(connection, job_id, "cancelled", None)
             return None
-        job = Job(job_id, tenant_id, document_id, runs + 1, object_key, sha256)
+        job = Job(job_id, tenant_id, document_id, runs + 1, object_key, sha256, mime_type)
         if runs >= MAX_RUNS:
             # Worker her seferinde öldü; hata yazacak fırsatı olmadı.
             _close(connection, job_id, "failed", "INTERNAL_ERROR")
@@ -80,18 +91,96 @@ def enter_stage(connection: Connection, job: Job, stage: str, limit_seconds: flo
         )
 
 
-def succeed(connection: Connection, job: Job, page_count: int, versions: dict[str, Any]) -> None:
+def load_schema(connection: Connection, job: Job) -> tuple[UUID, DocumentSchema]:
+    with tenant_transaction(connection, job.tenant_id):
+        row = connection.execute(
+            "SELECT s.id, s.definition FROM document d"
+            " JOIN flow f ON f.id = d.flow_id"
+            " JOIN document_schema s ON s.id = f.active_schema_version_id WHERE d.id = %s",
+            [job.document_id],
+        ).fetchone()
+    if row is None:
+        raise LostLease
+    return row[0], DocumentSchema.model_validate(row[1])
+
+
+def succeed(connection: Connection, job: Job, outcome: Outcome) -> None:
+    """Sonucu, iş ve belge durumunu tek işlemde yazar."""
     with tenant_transaction(connection, job.tenant_id):
         _check_lease(connection, job)
+        _write_result(connection, job, outcome)
         connection.execute(
             "UPDATE processing_job SET versions = %s, stage = NULL WHERE id = %s",
-            [Jsonb(versions), job.id],
+            [Jsonb(outcome.versions), job.id],
         )
         _close(connection, job.id, "succeeded", None)
         connection.execute(
-            "UPDATE document SET page_count = %s WHERE id = %s", [page_count, job.document_id]
+            "UPDATE document SET page_count = %s, document_type = %s WHERE id = %s",
+            [outcome.page_count, outcome.document_type, job.document_id],
         )
         _set_document(connection, job.document_id, "needs_review")
+
+
+def _write_result(connection: Connection, job: Job, outcome: Outcome) -> None:
+    result = outcome.result
+    row = connection.execute(
+        "INSERT INTO extraction (tenant_id, document_id, job_id, schema_version_id, revision,"
+        " status, reasons, raw_output)"
+        " SELECT %(tenant)s, %(document)s, %(job)s, %(schema)s, coalesce(max(revision), 0) + 1,"
+        "  'needs_review', %(reasons)s, %(raw)s FROM extraction WHERE document_id = %(document)s"
+        " RETURNING id",
+        {
+            "tenant": job.tenant_id,
+            "document": job.document_id,
+            "job": job.id,
+            "schema": outcome.schema_id,
+            "reasons": list(result.reasons),
+            "raw": Jsonb({"unchecked_rules": result.unchecked_rules}),
+        },
+    ).fetchone()
+    if row is None:
+        raise RuntimeError("sonuç yazılamadı")
+    fields = dict(result.fields)
+    for table, rows in result.tables.items():
+        for index, cells in enumerate(rows):
+            fields |= {f"{table}[{index}].{name}": cell for name, cell in cells.items()}
+    with connection.cursor() as cursor:
+        cursor.executemany(
+            "INSERT INTO extracted_field (tenant_id, extraction_id, path, value_type, value,"
+            " raw_value, missing_reason, confidence, evidence_source, page, bbox, excerpt,"
+            " validation) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [_field_row(job.tenant_id, row[0], path, cell) for path, cell in fields.items()],
+        )
+    connection.execute(
+        "INSERT INTO usage_event (tenant_id, document_id, pages, ocr_backend, extractor_backend)"
+        " VALUES (%s, %s, %s, %s, %s)",
+        [
+            job.tenant_id,
+            job.document_id,
+            outcome.page_count,
+            outcome.versions["ocr"],
+            outcome.versions["extractor"],
+        ],
+    )
+
+
+def _field_row(tenant_id: UUID, extraction_id: UUID, path: str, cell: ValidatedField) -> list[Any]:
+    field, evidence = cell.field, cell.field.evidence
+    return [
+        tenant_id,
+        extraction_id,
+        path,
+        cell.value_type,
+        None if field.value is None else Jsonb(field.value),
+        field.raw_value,
+        field.missing_reason,
+        field.confidence,
+        evidence and evidence.source,
+        evidence and evidence.page,
+        list(evidence.bbox) if evidence and evidence.bbox else None,
+        evidence and evidence.excerpt,
+        Jsonb({"passed": not cell.codes, "codes": cell.codes}),
+    ]
 
 
 def fail(connection: Connection, job: Job, error_code: str) -> None:
