@@ -154,6 +154,8 @@ def report(results: dict[str, Any]) -> str:
             rows.append(
                 [
                     engine,
+                    percent(total(documents, "exact"), len(documents)),
+                    percent(total(documents, "fields_exact"), len(documents)),
                     percent(total(documents, "read", "read"), total(documents, "read", "expected")),
                     right(documents, HEADER),
                     right(documents, AMOUNTS),
@@ -166,7 +168,14 @@ def report(results: dict[str, Any]) -> str:
                     percent(total(documents, "without_evidence"), total(documents, "filled")),
                 ]
             )
-        header = ["Yöntem", "Yerinde okunan değer", "Başlık alanları", "Tutarlar"]
+        header = [
+            "Yöntem",
+            "Tam doğru belge",
+            "Alanları tam doğru belge",
+            "Yerinde okunan değer",
+            "Başlık alanları",
+            "Tutarlar",
+        ]
         header += ["Bulunan kalem", "Fazla kalem", "Kalem hücreleri", "Yanlış dolu", "Uydurma"]
         lines += table([*header, "Şemaya uygun JSON", "Kanıtsız dolu"], rows)
     lines += ["## Belge türüne göre, iki set birlikte", ""]
