@@ -71,6 +71,11 @@ def install(app: FastAPI) -> None:
     def http_error(request: Request, error: HTTPException) -> JSONResponse:
         if error.status_code == 404:
             return respond(request, not_found())
+        if error.status_code == 413:
+            return respond(
+                request,
+                ApiError(413, "FILE_TOO_LARGE", "İstek gövdesi izin verilen boyutu aşıyor."),
+            )
         code = "NOT_FOUND" if error.status_code == 405 else "VALIDATION_FAILED"
         headers = dict(error.headers or {})
         return respond(

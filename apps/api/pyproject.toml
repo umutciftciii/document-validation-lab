@@ -3,7 +3,7 @@ name = "docflow-api"
 version = "0.0.0"
 description = "DocFlow AI HTTP API'si."
 requires-python = ">=3.13,<3.14"
-dependencies = ["docflow-core", "fastapi>=0.120", "uvicorn>=0.38"]
+dependencies = ["docflow-core", "fastapi>=0.120", "python-multipart>=0.0.20", "uvicorn>=0.38"]
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]

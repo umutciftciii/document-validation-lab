@@ -59,6 +59,7 @@ module = ["boto3.*", "botocore.*", "pypdfium2.*", "reportlab.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 markers = ["stack: çalışan Compose ortamı ister (make stack-test)"]
 addopts = "-m 'not stack' -ra --strict-markers --strict-config --import-mode=importlib"
 testpaths = ["apps", "packages", "tests"]
