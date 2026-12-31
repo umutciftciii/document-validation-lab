@@ -1,0 +1,28 @@
+name: OCR benchmark
+
+# Not part of the merge gate: runs when the benchmark changes, or by hand.
+on:
+  pull_request:
+    paths: ["tests/ocr_benchmark/**", "tests/samples/**", ".github/workflows/ocr-benchmark.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ocr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: Local OCR engines on synthetic invoices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make ocr-benchmark
+      - run: cat ocr-sonuc/rapor.md >>"$GITHUB_STEP_SUMMARY"
+      # Rules can be rescored from these without running the engines again.
+      - run: tar --create --xz --directory ocr-sonuc . | base64

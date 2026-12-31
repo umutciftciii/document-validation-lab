@@ -21,3 +21,4 @@ packages/contracts/generated/
 .DS_Store
 .tools/
 /samples/
+/ocr-sonuc/
