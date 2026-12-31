@@ -41,6 +41,7 @@ export function FieldPanel({ result, selected, onSelect }: Selection & { result:
           <li key={name}>
             <button
               type="button"
+              data-path={name}
               aria-pressed={selected === name}
               onClick={() => onSelect(name)}
               className={field.validation.passed ? undefined : "problem"}
@@ -125,6 +126,7 @@ function Table({ schema, table, rows, selected, onSelect }: TableProps) {
                         {field && (
                           <button
                             type="button"
+                            data-path={path}
                             aria-pressed={selected === path}
                             onClick={() => onSelect(path)}
                             className={field.validation.passed ? undefined : "problem"}
