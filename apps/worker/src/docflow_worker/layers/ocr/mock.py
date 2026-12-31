@@ -24,5 +24,7 @@ class MockOcr:
         known = self._known.get(file.sha256.hex())
         if known is not None:
             return DocumentText.model_validate(known)
-        pages = [Page(number=number, words=[]) for number in range(1, file.page_count + 1)]
-        return DocumentText(source="ocr", pages=pages)
+        pages = [
+            Page(number=number, source="ocr", words=[]) for number in range(1, file.page_count + 1)
+        ]
+        return DocumentText(pages=pages)

@@ -37,9 +37,9 @@ def text_of(sample: Sample) -> DocumentText:
     for cell in [*sample.fields.values(), *(c for row in sample.rows for c in row.values())]:
         if cell.raw is not None and cell.box is not None and cell.page is not None:
             words[cell.page].append(Word(text=cell.raw, bbox=rounded(cell.box)))
+    source: Any = "text_layer" if sample.quality is None else "ocr"
     return DocumentText(
-        source="text_layer" if sample.quality is None else "ocr",
-        pages=[Page(number=number, words=found) for number, found in words.items()],
+        pages=[Page(number=n, source=source, words=found) for n, found in words.items()]
     )
 
 
@@ -51,7 +51,7 @@ def answer(cell: Cell, text: DocumentText) -> dict[str, Any]:
             value=cell.value,
             raw_value=cell.raw,
             evidence=Evidence(
-                source=text.source,
+                source=text.pages[0].source,
                 page=cell.page,
                 bbox=None if cell.box is None else rounded(cell.box),
                 excerpt=None if cell.raw is None else cell.raw[:500],
@@ -64,7 +64,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
     pages, answers = {}, {}
     for sample in generate():
         text = text_of(sample)
-        pages[hashlib.sha256(sample.content).hexdigest()] = text.model_dump()
+        pages[hashlib.sha256(sample.content).hexdigest()] = text.model_dump(exclude_none=True)
         assert text.digest not in answers
         answers[text.digest] = {
             "schema": ["invoice", 1],
@@ -76,9 +76,9 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
             },
         }
     content, lines = make_waybill()
-    page = Page(number=1, words=[Word(text=t, bbox=rounded(box)) for t, box in lines])
-    waybill = DocumentText(source="text_layer", pages=[page])
-    pages[hashlib.sha256(content).hexdigest()] = waybill.model_dump()
+    found = [Word(text=t, bbox=rounded(box)) for t, box in lines]
+    waybill = DocumentText(pages=[Page(number=1, source="text_layer", words=found)])
+    pages[hashlib.sha256(content).hexdigest()] = waybill.model_dump(exclude_none=True)
     return pages, answers
 
 

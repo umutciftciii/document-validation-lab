@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,8 +30,10 @@ class Settings(QueueSettings):
     s3_bucket: str
     # Yalnızca http ile çalışan yerel ortamda kapatılır.
     cookie_secure: bool = True
-    # Gerçek uygulamalar S1-7 ölçümünden sonra eklenir; ücretli servis ayrıca onay ister.
+    # `local`, imajdaki modelle okur. Ücretli servis ayrıca onay ister.
     ocr_backend: str = "mock"
+    ocr_models: Path = Path("/models")
+    ocr_dpi: int = 200
     classifier_backend: str = "mock"
     extractor_backend: str = "mock"
 

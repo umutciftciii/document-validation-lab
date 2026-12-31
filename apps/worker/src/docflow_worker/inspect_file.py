@@ -14,6 +14,8 @@ import resource
 import struct
 import sys
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from docflow_worker.errors import DocumentError
@@ -35,12 +37,15 @@ EXIF_ROTATIONS = {3: 180, 6: 90, 8: 270}
 JPEG_FRAMES = set(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 
 
-def limit_resources() -> None:
-    resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
-    resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS))
+def limit_resources(
+    memory: int = MEMORY_BYTES, cpu_seconds: int = CPU_SECONDS, processes: int | None = 0
+) -> None:
+    resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+    resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
     resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_BYTES, OUTPUT_BYTES))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
+    if processes is not None:
+        resource.setrlimit(resource.RLIMIT_NPROC, (processes, processes))
 
 
 def chunk(kind: bytes, body: bytes) -> bytes:
@@ -62,11 +67,24 @@ def render(page: Any, scale: float) -> bytes:
     return PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 
-def pdf_pages(content: bytes) -> list[bytes]:
+@contextmanager
+def pdf_errors() -> Iterator[None]:
+    """PDFium hatasını kullanıcıya gösterilen koda çevirir."""
     import pypdfium2
     import pypdfium2.raw
 
     try:
+        yield
+    except pypdfium2.PdfiumError as error:
+        encrypted = {pypdfium2.raw.FPDF_ERR_PASSWORD, pypdfium2.raw.FPDF_ERR_SECURITY}
+        code = "DOCUMENT_ENCRYPTED" if error.err_code in encrypted else "DOCUMENT_REJECTED"
+        raise DocumentError(code) from error
+
+
+def pdf_pages(content: bytes) -> list[bytes]:
+    import pypdfium2
+
+    with pdf_errors():
         document = pypdfium2.PdfDocument(content)
         if len(document) > MAX_PAGES:
             raise DocumentError("PAGE_LIMIT_EXCEEDED")
@@ -79,10 +97,6 @@ def pdf_pages(content: bytes) -> list[bytes]:
                 raise DocumentError("DOCUMENT_REJECTED")
             pages.append(render(page, PREVIEW_PIXELS / longest))
             page.close()
-    except pypdfium2.PdfiumError as error:
-        encrypted = {pypdfium2.raw.FPDF_ERR_PASSWORD, pypdfium2.raw.FPDF_ERR_SECURITY}
-        code = "DOCUMENT_ENCRYPTED" if error.err_code in encrypted else "DOCUMENT_REJECTED"
-        raise DocumentError(code) from error
     return pages
 
 

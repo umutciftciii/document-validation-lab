@@ -5,14 +5,15 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from docflow_contracts.layers import ExtractionInvalid
 from docflow_contracts.types import DocumentSchema, DocumentText, Extraction, FieldValue
 from docflow_worker.layers.validation.basic import BasicValidator
 
-from tests.samples.generate import Sample
 from tests.samples.layouts import Cell
+
+RIGHT = {"dogru", "bos"}
 
 
 def normal(value: object, kind: str) -> object:
@@ -31,7 +32,8 @@ def outcome(expected: Cell, found: FieldValue | None) -> str:
     if value is None:
         return "eksik"
     kind = expected.value_type
-    return "dogru" if normal(value, kind) == normal(expected.value, kind) else "yanlis"
+    right = {normal(answer, kind) for answer in (expected.value, *expected.accepted)}
+    return "dogru" if normal(value, kind) in right else "yanlis"
 
 
 def match_rows(
@@ -80,8 +82,17 @@ def was_read(cell: Cell, text: DocumentText) -> bool:
     return not Counter(normal(cell.raw, "string")) - seen  # type: ignore[call-overload]
 
 
+class Document(Protocol):
+    """Cevabı bilinen belge: sentetik örnek veya sınav belgesi."""
+
+    @property
+    def fields(self) -> dict[str, Cell]: ...
+    @property
+    def rows(self) -> list[dict[str, Cell]]: ...
+
+
 def score(
-    sample: Sample, text: DocumentText, extraction: Extraction, schema: DocumentSchema
+    sample: Document, text: DocumentText, extraction: Extraction, schema: DocumentSchema
 ) -> dict[str, Any]:
     cells: dict[str, Counter[str]] = {
         name: Counter([outcome(cell, extraction.fields.get(name))])
@@ -97,7 +108,7 @@ def score(
     present = [
         cell
         for cell in [*sample.fields.values(), *(c for row in sample.rows for c in row.values())]
-        if cell.value is not None
+        if cell.value is not None and cell.box is not None
     ]
     values = [*extraction.fields.values(), *(v for row in found for v in row.values())]
     filled = [value for value in values if value.value is not None]
@@ -108,7 +119,14 @@ def score(
         valid = not any("INVALID_FORMAT" in field.codes for field in every)
     except ExtractionInvalid:
         valid = False
+    fields_exact = all(set(cells[name]) <= RIGHT for name in sample.fields)
+    rows_exact = len(pairs) == len(sample.rows) == len(found) and all(
+        set(counts) <= RIGHT for name, counts in cells.items() if name not in sample.fields
+    )
     return {
+        # Uçtan uca ölçüt: tek hatalı, eksik veya uydurma değer belgeyi düşürür.
+        "exact": fields_exact and rows_exact,
+        "fields_exact": fields_exact,
         "cells": {name: dict(counts) for name, counts in cells.items()},
         "rows": {"expected": len(sample.rows), "matched": len(pairs), "found": len(found)},
         "read": {"expected": len(present), "read": sum(was_read(cell, text) for cell in present)},
