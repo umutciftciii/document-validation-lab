@@ -25,11 +25,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_DB: docflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      DOCFLOW_OWNER_PASSWORD: ${DOCFLOW_OWNER_PASSWORD:?}
-      DOCFLOW_APP_PASSWORD: ${DOCFLOW_APP_PASSWORD:?}
-    volumes:
-      - postgres-data:/var/lib/postgresql
-      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    volumes: ["postgres-data:/var/lib/postgresql"]
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
     healthcheck:
       # TCP denetimi: ilk kurulumdaki geçici sunucu yalnızca soketten dinler.
@@ -40,6 +36,35 @@ services:
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 30s
     restart: unless-stopped
+
+  db-roles:
+    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    command: [bash, /roles.sh]
+    user: postgres
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: docflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      DOCFLOW_OWNER_PASSWORD: ${DOCFLOW_OWNER_PASSWORD:?}
+      DOCFLOW_APP_PASSWORD: ${DOCFLOW_APP_PASSWORD:?}
+      DOCFLOW_DISPATCHER_PASSWORD: ${DOCFLOW_DISPATCHER_PASSWORD:?}
+    volumes: ["./infra/postgres/roles.sh:/roles.sh:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: on-failure:5
+
+  migrate:
+    <<: *hardened
+    image: docflow-api
+    pull_policy: never
+    command: [sh, -c, "python -m docflow_core.migrate upgrade && python -m docflow_core.seed /contracts/invoice.v1.json"]
+    environment:
+      DOCFLOW_MIGRATION_DATABASE_URL: postgresql://docflow_owner:${DOCFLOW_OWNER_PASSWORD:?}@postgres:5432/docflow
+    volumes: ["./packages/contracts/schemas:/contracts:ro"]
+    depends_on:
+      db-roles: {condition: service_completed_successfully}
+    restart: on-failure:5
 
   valkey:
     image: valkey/valkey:9.1.5-alpine@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
@@ -113,7 +138,7 @@ services:
     environment: *app-env
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on:
-      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       valkey: {condition: service_healthy}
       storage-init: {condition: service_completed_successfully}
     healthcheck:
@@ -136,7 +161,7 @@ services:
       # Dolu worker sıradaki işi rezerve etmesin.
       dramatiq_queue_prefetch: "1"
     depends_on:
-      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       valkey: {condition: service_healthy}
       storage-init: {condition: service_completed_successfully}
     healthcheck:
