@@ -1,0 +1,58 @@
+"""Model düzeni okur, konum ve aritmetik satırları tamamlar ve toplamları denetler."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+
+from docflow_contracts.types import DocumentSchema, DocumentText, Extraction
+
+from docflow_worker.layers.extraction import invoice
+from docflow_worker.layers.extraction.grounding import ground
+from docflow_worker.layers.extraction.reading import WIDE_GAP, Reading
+from docflow_worker.layers.extraction.rows import complete
+
+COLUMNS = 120
+
+
+def layout_text(reading: Reading, skip: Collection[int] = ()) -> str:
+    """Kelimeler sayfadaki yerlerinde duran düz metin; model sütunları boşluklardan görür."""
+    out: list[str] = []
+    page = 0
+    many = reading.lines and reading.lines[-1][0].page != reading.lines[0][0].page
+    for index, line in enumerate(reading.lines):
+        if index in skip:
+            continue
+        if many and line[0].page != page:
+            page = line[0].page
+            out.append(f"--- {page} ---")
+        text = " " * int(line[0].box[0] * COLUMNS)
+        end = None
+        for token in line:
+            if end is not None:
+                wide = token.box[0] - end >= WIDE_GAP * token.height
+                text += " " * max(3, int(token.box[0] * COLUMNS) - len(text)) if wide else " "
+            text += token.text
+            end = token.box[2]
+        out.append(text)
+    return "\n".join(out)
+
+
+def prompt_text(text: DocumentText, schema: DocumentSchema) -> str:
+    reading = Reading(text)
+    return layout_text(reading, invoice.middle_rows(reading) if schema.name == "invoice" else ())
+
+
+def assemble(
+    answer: Mapping[str, object], text: DocumentText, schema: DocumentSchema
+) -> Extraction:
+    reading = Reading(text)
+    result = ground(answer, reading, schema)
+    if schema.name == "invoice":
+        invoice.settle_amounts(result, reading)
+    for table in schema.tables:
+        found = complete(result.lines[table.name], result.tables[table.name], reading, table)
+        result.lines[table.name] = [line for line, _ in found]
+        result.tables[table.name] = [row for _, row in found]
+    if schema.name == "invoice":
+        invoice.settle_totals(result, reading)
+    return result.extraction()

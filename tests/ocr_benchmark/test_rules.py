@@ -8,12 +8,13 @@ import io
 import pytest
 from docflow_contracts.layers import SourceFile
 from docflow_contracts.types import DocumentSchema, DocumentText, FieldValue, Word
+from docflow_worker.layers.extraction.reading import split_label
 
 from tests.samples.generate import MIME, Sample, generate
 from tests.samples.layouts import BLIND, LAYOUTS, Cell
 
 from .engines import TextLayer
-from .rules import COLUMNS, LABELS, RuleExtractor, fold, split_label
+from .rules import COLUMNS, LABELS, RuleExtractor, fold
 from .run import SCHEMA
 from .score import match_rows, outcome, score
 
