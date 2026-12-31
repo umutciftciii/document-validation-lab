@@ -16,7 +16,7 @@ from .conftest import SECRETS, Stack, eventually
 
 pytestmark = pytest.mark.stack
 
-SERVICES = {"postgres", "valkey", "seaweedfs", "api", "worker", "web"}
+SERVICES = {"postgres", "valkey", "seaweedfs", "api", "worker", "dispatcher", "web"}
 
 
 def valkey(stack: Stack) -> redis.Redis:
@@ -62,7 +62,7 @@ def test_ports_are_published_on_localhost_only(stack: Stack) -> None:
 
 def test_application_containers_are_restricted(stack: Stack) -> None:
     for container in stack.containers():
-        if container["Service"] not in {"api", "worker", "web"}:
+        if container["Service"] not in {"api", "worker", "dispatcher", "web"}:
             continue
         raw = subprocess.check_output(["docker", "inspect", container["ID"]])  # noqa: S603, S607
         info = json.loads(raw)[0]
@@ -120,7 +120,7 @@ def test_data_survives(stack: Stack, stop: str) -> None:
     if stop == "down":
         stack.compose("down")
     else:
-        stack.compose("kill", "--signal", "SIGKILL")
+        stack.kill()
     stack.up()
 
     with psycopg.connect(stack.owner_url) as connection:

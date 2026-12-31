@@ -431,10 +431,14 @@ version = "0.0.0"
 source = { editable = "apps/worker" }
 dependencies = [
     { name = "docflow-core" },
+    { name = "pypdfium2" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "docflow-core", editable = "packages/core" }]
+requires-dist = [
+    { name = "docflow-core", editable = "packages/core" },
+    { name = "pypdfium2", specifier = ">=5.16" },
+]
 
 [[package]]
 name = "dramatiq"

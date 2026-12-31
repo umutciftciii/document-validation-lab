@@ -1,4 +1,4 @@
-"""Worker girişi: `dramatiq docflow_worker.main`. Belge işleme S1-2'de eklenir."""
+"""Worker girişi: `dramatiq docflow_worker.main`."""
 
 from __future__ import annotations
 
@@ -9,7 +9,10 @@ import dramatiq
 from docflow_core.logs import configure_logging
 from docflow_core.queue import QUEUE, make_broker
 from docflow_core.settings import get_settings
+from docflow_core.storage import ObjectStore
 
+from docflow_worker import pipeline
+from docflow_worker.dispatcher import ACTOR
 from docflow_worker.heartbeat import Heartbeat, connect
 
 settings = get_settings()
@@ -18,6 +21,13 @@ logger = logging.getLogger(__name__)
 
 broker = make_broker(settings, Heartbeat(settings))
 dramatiq.set_broker(broker)
+objects = ObjectStore(settings)
+
+
+# Yeniden denemeyi Dramatiq değil veritabanı yönetir; sayaç worker ölse de korunur (ADR-008).
+@dramatiq.actor(queue_name=QUEUE, actor_name=ACTOR, max_retries=0)
+def process_document(tenant_id: str, job_id: str) -> None:
+    pipeline.process(settings, objects, UUID(tenant_id), UUID(job_id))
 
 
 @dramatiq.actor(queue_name=QUEUE, actor_name="probe", max_retries=0)
