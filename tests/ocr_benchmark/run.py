@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 import os
 import platform
@@ -20,6 +19,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryFile
 from typing import Any
 
 from docflow_contracts.layers import SourceFile
@@ -42,7 +42,10 @@ KINDS = {None: "metin katmanlı PDF", "temiz": "temiz görüntü", "tarama": "ta
 
 def source(sample: Sample) -> SourceFile:
     digest = hashlib.sha256(sample.content).digest()
-    return SourceFile(io.BytesIO(sample.content), MIME[sample.format], digest, sample.pages)
+    file = TemporaryFile()  # noqa: SIM115 - yalıtılmış süreç gerçek dosya ister
+    file.write(sample.content)
+    file.seek(0)
+    return SourceFile(file, MIME[sample.format], digest, sample.pages)
 
 
 def read_all(engine: str, output: Path) -> None:

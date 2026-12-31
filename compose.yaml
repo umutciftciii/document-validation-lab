@@ -155,11 +155,14 @@ services:
     build:
       context: .
       dockerfile: infra/docker/python.Dockerfile
+      target: worker
       args: {PACKAGE: docflow-worker}
     # PDFium thread-safe değildir: konteyner başına tek iş. Ölçek konteyner sayısıyla artar.
     command: [dramatiq, docflow_worker.main, --processes, "1", --threads, "1", --worker-shutdown-timeout, "30000", --skip-logging]
     environment:
       <<: *app-env
+      # Gerçek okuma `local`. Deneme çıkarıcısı yalnızca `mock` metnini tanır (S2-4'te değişir).
+      DOCFLOW_OCR_BACKEND: ${DOCFLOW_OCR_BACKEND:-mock}
       # Dolu worker sıradaki işi rezerve etmesin.
       dramatiq_queue_prefetch: "1"
     depends_on:
@@ -173,6 +176,8 @@ services:
       retries: 6
       start_period: 10s
       start_interval: 1s
+    # Belgeyi okuyan süreçte ölçülen en yüksek kullanım 0,9 GB (docs/09).
+    mem_limit: 2g
     stop_grace_period: 40s
 
   # Bütün tenant'ların iş kimliklerini görür; belge açan worker'dan ayrıdır.

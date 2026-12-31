@@ -212,7 +212,7 @@ class RuleExtractor:
 
 class Reader:
     def __init__(self, text: DocumentText) -> None:
-        self.source = text.source
+        self.sources = {page.number: page.source for page in text.pages}
         self.lines = [line for page in text.pages for line in lines_of(page.number, page.words)]
         self.labels = [
             label
@@ -246,8 +246,9 @@ class Reader:
 
     def found(self, value: str, tokens: Sequence[Token]) -> FieldValue:
         raw = " ".join(token.text for token in tokens)
+        page = tokens[0].page
         evidence = Evidence(
-            source=self.source, page=tokens[0].page, bbox=join(tokens), excerpt=raw[:500]
+            source=self.sources[page], page=page, bbox=join(tokens), excerpt=raw[:500]
         )
         return FieldValue(value=value, raw_value=raw, evidence=evidence)
 

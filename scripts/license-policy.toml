@@ -18,6 +18,7 @@ allowed = [
   "Python-2.0",
   "Unlicense",
   # SPDX yerine PyPI sınıflandırıcısı bildiren paketler
+  "Apache 2.0",
   "Apache Software License",
   "BSD License",
   "ISC License (ISCL)",
