@@ -1,0 +1,47 @@
+"""Worker'ın yaşadığını gösteren, süresi dolan Valkey anahtarı."""
+
+from __future__ import annotations
+
+import logging
+import socket
+import threading
+from typing import Any
+
+import redis
+from docflow_core.settings import Settings
+from dramatiq.middleware import Middleware
+
+logger = logging.getLogger(__name__)
+
+INTERVAL_SECONDS = 5
+TTL_SECONDS = 20
+
+
+def key() -> str:
+    return f"docflow:worker:{socket.gethostname()}"
+
+
+def connect(settings: Settings) -> redis.Redis:
+    return redis.Redis.from_url(
+        settings.queue_url.get_secret_value(), socket_connect_timeout=2, socket_timeout=2
+    )
+
+
+class Heartbeat(Middleware):
+    def __init__(self, settings: Settings) -> None:
+        self.client = connect(settings)
+        self.stopped = threading.Event()
+
+    def after_worker_boot(self, broker: Any, worker: Any) -> None:
+        threading.Thread(target=self._run, name="heartbeat", daemon=True).start()
+
+    def before_worker_shutdown(self, broker: Any, worker: Any) -> None:
+        self.stopped.set()
+
+    def _run(self) -> None:
+        while not self.stopped.is_set():
+            try:
+                self.client.set(key(), "1", ex=TTL_SECONDS)
+            except redis.RedisError as error:
+                logger.warning("kuyruğa ulaşılamıyor", extra={"error_type": type(error).__name__})
+            self.stopped.wait(INTERVAL_SECONDS)

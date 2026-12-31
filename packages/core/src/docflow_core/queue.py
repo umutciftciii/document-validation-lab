@@ -1,0 +1,52 @@
+"""Kuyruk bağlantısı. Dramatiq'e bağımlı kod burada ve worker girişinde kalır (ADR-008).
+
+Kuyruk yalnızca kimlik taşır; işin durumu PostgreSQL'dedir (ADR-009). Teslim en az bir kezdir.
+"""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+import dramatiq
+from dramatiq.brokers.redis import RedisBroker
+from dramatiq.middleware import AgeLimit, Middleware, Retries, TimeLimit
+
+from docflow_core.settings import Settings
+
+QUEUE = "documents"
+NAMESPACE = "docflow:queue"
+HEARTBEAT_TIMEOUT_MS = 60_000
+# Ölen worker'ın işini geri koyan bakım, her komutta bu olasılıkla (milyonda) çalışır.
+# Varsayılan 1000, tek worker'lı kurulumda dakikalarca gecikme demektir.
+MAINTENANCE_CHANCE = 100_000
+TIME_LIMIT_MS = 600_000
+
+
+def make_broker(
+    settings: Settings,
+    *extra: Middleware,
+    namespace: str = NAMESPACE,
+    heartbeat_timeout_ms: int = HEARTBEAT_TIMEOUT_MS,
+) -> RedisBroker:
+    broker = RedisBroker(
+        url=settings.queue_url.get_secret_value(),
+        namespace=namespace,
+        heartbeat_timeout=heartbeat_timeout_ms,
+        maintenance_chance=MAINTENANCE_CHANCE,
+        middleware=[
+            AgeLimit(),
+            TimeLimit(time_limit=TIME_LIMIT_MS),
+            Retries(max_retries=3, min_backoff=5_000, max_backoff=300_000),
+            *extra,
+        ],
+    )
+    broker.declare_queue(QUEUE)
+    return broker
+
+
+def send(broker: dramatiq.Broker, actor: str, identifier: UUID) -> None:
+    broker.enqueue(
+        dramatiq.Message(
+            queue_name=QUEUE, actor_name=actor, args=(str(identifier),), kwargs={}, options={}
+        )
+    )

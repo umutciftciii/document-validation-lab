@@ -1,0 +1,171 @@
+"""Compose ortamının uçtan uca denetimi: sağlık, yalıtım, kalıcılık, kesinti."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from uuid import uuid4
+
+import psycopg
+import pytest
+import redis
+from docflow_core.queue import make_broker, send
+from docflow_core.storage import make_client
+
+from .conftest import SECRETS, Stack, eventually
+
+pytestmark = pytest.mark.stack
+
+SERVICES = {"postgres", "valkey", "seaweedfs", "api", "worker", "web"}
+
+
+def valkey(stack: Stack) -> redis.Redis:
+    return redis.Redis.from_url(stack.settings.queue_url.get_secret_value(), decode_responses=True)
+
+
+def send_probe(stack: Stack) -> str:
+    probe_id = uuid4()
+    broker = make_broker(stack.settings)
+    send(broker, "probe", probe_id)
+    broker.close()
+    return f"docflow:probe:{probe_id}"
+
+
+def test_all_services_are_healthy(stack: Stack) -> None:
+    containers = stack.containers()
+    assert {c["Service"] for c in containers} == SERVICES
+    assert {c["Health"] for c in containers} == {"healthy"}
+    assert stack.get("/healthz").json() == {"status": "ok"}
+    assert stack.get("/readyz").json() == {
+        "status": "ok",
+        "checks": {"postgres": "ok", "queue": "ok", "object_storage": "ok"},
+    }
+    assert stack.get("/healthz", "WEB").json() == {"status": "ok"}
+    assert "DocFlow AI" in stack.get("/", "WEB").text
+
+
+def test_ports_are_published_on_localhost_only(stack: Stack) -> None:
+    published = {
+        (c["Service"], p["TargetPort"], p["URL"])
+        for c in stack.containers()
+        for p in c["Publishers"]
+        if p["PublishedPort"]
+    }
+    assert published == {
+        ("web", 3000, "127.0.0.1"),
+        ("api", 8000, "127.0.0.1"),
+        ("postgres", 5432, "127.0.0.1"),
+        ("valkey", 6379, "127.0.0.1"),
+        ("seaweedfs", 8333, "127.0.0.1"),
+    }
+
+
+def test_application_containers_are_restricted(stack: Stack) -> None:
+    for container in stack.containers():
+        if container["Service"] not in {"api", "worker", "web"}:
+            continue
+        raw = subprocess.check_output(["docker", "inspect", container["ID"]])  # noqa: S603, S607
+        info = json.loads(raw)[0]
+        assert info["Config"]["User"] not in {"", "0", "root"}
+        assert info["HostConfig"]["ReadonlyRootfs"]
+        assert info["HostConfig"]["CapDrop"] == ["ALL"]
+
+
+def test_services_reject_anonymous_access(stack: Stack) -> None:
+    with (
+        redis.Redis(host="127.0.0.1", port=int(stack.values["VALKEY_PORT"])) as anonymous,
+        pytest.raises(redis.AuthenticationError),
+    ):
+        anonymous.ping()
+    assert stack.get("/docflow", "S3").status_code == 403
+
+
+def test_application_role_is_limited(stack: Stack) -> None:
+    with psycopg.connect(stack.settings.database_url.get_secret_value()) as connection:
+        row = connection.execute(
+            "SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb"
+            " FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()
+        assert row == (False, False, False, False)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute("CREATE TABLE yasak (id int)")
+
+
+def test_message_waits_for_worker(stack: Stack) -> None:
+    stack.compose("stop", "worker")
+    stopped = json.loads(stack.compose("ps", "--all", "--format", "json", "worker"))
+    assert stopped["ExitCode"] == 0  # zorla öldürülmedi
+    key = send_probe(stack)
+    with valkey(stack) as client:
+        assert not client.exists(key)
+        stack.compose("start", "worker")
+        eventually(lambda: client.get(key) == "done")
+
+
+@pytest.mark.parametrize("stop", ["down", "kill"])
+def test_data_survives(stack: Stack, stop: str) -> None:
+    """down: konteynerler silinir, birimler kalır. kill: süreçler SIGKILL ile ölür."""
+    marker = str(uuid4())
+    with psycopg.connect(stack.owner_url) as connection:
+        connection.execute("CREATE TABLE IF NOT EXISTS stack_probe (marker text)")
+        connection.execute("INSERT INTO stack_probe VALUES (%s)", [marker])
+    body = marker.encode() * 200_000  # 7 MB; SeaweedFS'in parça sınırından büyük
+    s3 = make_client(stack.settings)
+    s3.put_object(Bucket="docflow", Key=marker, Body=body)
+    stack.compose("stop", "worker")
+    key = send_probe(stack)
+    with valkey(stack) as client:
+        # appendfsync everysec: yazma diske inene kadar bekle.
+        client.execute_command("WAITAOF", 1, 0, 3000)
+
+    if stop == "down":
+        stack.compose("down")
+    else:
+        stack.compose("kill", "--signal", "SIGKILL")
+    stack.up()
+
+    with psycopg.connect(stack.owner_url) as connection:
+        rows = connection.execute("SELECT 1 FROM stack_probe WHERE marker = %s", [marker])
+        assert rows.fetchall() == [(1,)]
+    assert make_client(stack.settings).get_object(Bucket="docflow", Key=marker)["Body"].read() == (
+        body
+    )
+    with valkey(stack) as client:
+        eventually(lambda: client.get(key) == "done")
+
+
+@pytest.mark.parametrize(
+    ("service", "check", "code", "status"),
+    [
+        ("postgres", "postgres", 503, "unavailable"),
+        ("seaweedfs", "object_storage", 503, "unavailable"),
+        ("valkey", "queue", 200, "degraded"),
+    ],
+)
+def test_outage_is_reported_and_recovers(
+    stack: Stack, service: str, check: str, code: int, status: str
+) -> None:
+    stack.compose("stop", service)
+    try:
+        response = stack.get("/readyz")
+        assert response.status_code == code
+        assert response.json()["status"] == status
+        assert response.json()["checks"][check] == "unavailable"
+        assert stack.get("/healthz").status_code == 200
+    finally:
+        stack.compose("start", service)
+    # API ve worker yeniden başlatılmadan toparlanır.
+    eventually(lambda: stack.get("/readyz").json()["status"] == "ok")
+    key = send_probe(stack)
+    with valkey(stack) as client:
+        eventually(lambda: client.get(key) == "done")
+
+
+def test_logs_contain_no_secrets(stack: Stack) -> None:
+    logs = stack.compose("logs", "--no-color")
+    assert logs
+    # S3 erişim kimliği bir tanımlayıcıdır, gizli değildir; SeaweedFS açılışta yazar.
+    names = [name for name in SECRETS if name != "S3_ACCESS_KEY"]
+    assert not [name for name in names if stack.values[name] in logs]
+    for line in stack.compose("logs", "--no-log-prefix", "api", "worker").splitlines():
+        json.loads(line)

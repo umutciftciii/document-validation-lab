@@ -1,0 +1,107 @@
+"""Testler için ayrı parola, port ve birimlerle geçici bir Compose ortamı açar.
+
+Geliştiricinin `make up` ortamına ve .env dosyasına dokunmaz.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import socket
+import subprocess
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from docflow_core.settings import Settings
+from pydantic import SecretStr
+
+ROOT = Path(__file__).resolve().parents[2]
+PROJECT = os.environ.get("DOCFLOW_TEST_PROJECT", "docflow-test")
+SECRETS = (
+    "POSTGRES_PASSWORD",
+    "DOCFLOW_OWNER_PASSWORD",
+    "DOCFLOW_APP_PASSWORD",
+    "VALKEY_PASSWORD",
+    "S3_ACCESS_KEY",
+    "S3_SECRET_KEY",
+)
+PORTS = ("WEB_PORT", "API_PORT", "POSTGRES_PORT", "VALKEY_PORT", "S3_PORT")
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port: int = sock.getsockname()[1]
+        return port
+
+
+def eventually(check: Callable[[], bool], timeout: float = 45, interval: float = 0.5) -> float:
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
+        if check():
+            return time.monotonic() - started
+        time.sleep(interval)
+    raise AssertionError(f"{timeout} saniyede gerçekleşmedi")
+
+
+class Stack:
+    def __init__(self) -> None:
+        self.values = {name: secrets.token_hex(24) for name in SECRETS}
+        self.values |= {name: str(free_port()) for name in PORTS}
+        self.settings = Settings(
+            database_url=SecretStr(self.database_url("docflow_app", "DOCFLOW_APP_PASSWORD")),
+            queue_url=SecretStr(
+                f"redis://:{self.values['VALKEY_PASSWORD']}@127.0.0.1:{self.values['VALKEY_PORT']}/0"
+            ),
+            s3_endpoint_url=f"http://127.0.0.1:{self.values['S3_PORT']}",
+            s3_access_key=SecretStr(self.values["S3_ACCESS_KEY"]),
+            s3_secret_key=SecretStr(self.values["S3_SECRET_KEY"]),
+            s3_bucket="docflow",
+        )
+
+    def database_url(self, role: str, password: str) -> str:
+        port = self.values["POSTGRES_PORT"]
+        return f"postgresql://{role}:{self.values[password]}@127.0.0.1:{port}/docflow"
+
+    @property
+    def owner_url(self) -> str:
+        return self.database_url("docflow_owner", "DOCFLOW_OWNER_PASSWORD")
+
+    def compose(self, *args: str) -> str:
+        result = subprocess.run(  # noqa: S603
+            ["docker", "compose", "--project-name", PROJECT, *args],  # noqa: S607
+            cwd=ROOT,
+            env=os.environ | self.values,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr[-3000:]
+        return result.stdout
+
+    def up(self, *options: str) -> None:
+        self.compose("up", "--detach", "--wait", "--wait-timeout", "120", *options)
+
+    def containers(self) -> list[dict[str, Any]]:
+        output = self.compose("ps", "--format", "json")
+        return [json.loads(line) for line in output.splitlines()]
+
+    def get(self, path: str, service: str = "API") -> httpx2.Response:
+        port = self.values[f"{service}_PORT"]
+        return httpx2.get(f"http://127.0.0.1:{port}{path}", timeout=15, trust_env=False)
+
+
+@pytest.fixture(scope="session")
+def stack() -> Iterator[Stack]:
+    stack = Stack()
+    stack.compose("down", "--volumes")
+    try:
+        stack.up("--build")
+        yield stack
+    finally:
+        stack.compose("down", "--volumes")
