@@ -107,8 +107,7 @@ def test_data_survives(stack: Stack, stop: str) -> None:
     """down: konteynerler silinir, birimler kalır. kill: süreçler SIGKILL ile ölür."""
     marker = str(uuid4())
     with psycopg.connect(stack.owner_url) as connection:
-        connection.execute("CREATE TABLE IF NOT EXISTS stack_probe (marker text)")
-        connection.execute("INSERT INTO stack_probe VALUES (%s)", [marker])
+        connection.execute("INSERT INTO tenant (name) VALUES (%s)", [marker])
     body = marker.encode() * 200_000  # 7 MB; SeaweedFS'in parça sınırından büyük
     s3 = make_client(stack.settings)
     s3.put_object(Bucket="docflow", Key=marker, Body=body)
@@ -125,7 +124,7 @@ def test_data_survives(stack: Stack, stop: str) -> None:
     stack.up()
 
     with psycopg.connect(stack.owner_url) as connection:
-        rows = connection.execute("SELECT 1 FROM stack_probe WHERE marker = %s", [marker])
+        rows = connection.execute("SELECT 1 FROM tenant WHERE name = %s", [marker])
         assert rows.fetchall() == [(1,)]
     assert make_client(stack.settings).get_object(Bucket="docflow", Key=marker)["Body"].read() == (
         body

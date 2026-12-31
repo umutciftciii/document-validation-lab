@@ -4,6 +4,7 @@ version = "0.0.0"
 description = "API ve worker'ın paylaştığı alan kodu."
 requires-python = ">=3.13,<3.14"
 dependencies = [
+  "alembic>=1.16",
   "boto3>=1.40",
   "dramatiq[redis]>=2.2.1,<3",
   "psycopg[binary]>=3.2",
