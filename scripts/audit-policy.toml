@@ -1,0 +1,8 @@
+# Zafiyet istisnaları. YALNIZCA geliştirme bağımlılıkları için geçerlidir; üretim bağımlılıkları
+# her zaman istisnasız denetlenir. İstisna, UMUT'un onayını ve bir takip kaydını gerektirir.
+
+[[exceptions]]
+package = "pillow"
+id = "CVE-2026-137940"
+reason = "Yalnızca ImageMath bölmesi; kullanımı ruff ile yasak. Düzeltilmiş sürüm yok (TEC-20)."
+issue = "https://github.com/umutciftciii/docflow-ai/issues/14"

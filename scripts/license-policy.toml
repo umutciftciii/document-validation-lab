@@ -12,6 +12,7 @@ allowed = [
   "ISC",
   "MIT",
   "MIT-0",
+  "MIT-CMU",     # Pillow
   "MPL-2.0",     # dosya düzeyinde; değiştirmeden kullanıyoruz
   "PSF-2.0",
   "Python-2.0",
@@ -32,3 +33,4 @@ dramatiq = "GNU Lesser General Public License v3 or later (LGPLv3+)"  # ADR-008
 psycopg = "LGPL-3.0-only"         # PostgreSQL sürücüsü; hem eşzamanlı hem asenkron çalışır
 psycopg-binary = "LGPL-3.0-only"
 psycopg-pool = "LGPL-3.0-only"    # aynı projenin bağlantı havuzu
+pypdfium2 = "BSD-3-Clause, Apache-2.0, dependency licenses"  # TEC-02; PDFium ile gelenler izinli türdedir
