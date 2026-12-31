@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint typecheck test build secrets audit security check format up down stack-test
+.PHONY: help setup lint typecheck test build secrets audit security check format up down stack-test samples
 
 help: ## Komutları listele
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
@@ -35,6 +35,9 @@ down: ## Yerel ortamı kapat; veriler birimlerde kalır
 stack-test: ## Compose testleri; geçici ayrı ortam açar, sonunda siler
 	uv run pytest -m stack tests/stack
 
+samples: ## Cevabı bilinen 30 sentetik faturayı samples/ klasörüne üret
+	uv run python -m tests.samples.generate samples
+
 build: ## Web derlemesi
 	pnpm build
 
@@ -42,10 +45,8 @@ secrets: ## Git geçmişinde gizli anahtar ara
 	scripts/check_secrets.sh
 
 audit: ## Lisans ve zafiyet denetimi
-	@mkdir -p .tools
 	uv run python scripts/check_licenses.py --python --node
-	uv export --locked --all-packages --no-emit-workspace --format requirements-txt --quiet --output-file .tools/requirements.txt
-	uv run pip-audit --requirement .tools/requirements.txt --disable-pip --require-hashes
+	uv run python scripts/audit_python.py
 	pnpm audit --audit-level high
 
 security: secrets audit

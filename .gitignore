@@ -20,3 +20,4 @@ packages/contracts/generated/
 # Diğer
 .DS_Store
 .tools/
+/samples/

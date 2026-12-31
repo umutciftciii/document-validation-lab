@@ -11,9 +11,12 @@ dev = [
   "jsonschema[format-nongpl]>=4.26",
   "mypy>=1.18",
   "openapi-spec-validator>=0.7",
+  "pillow>=13",
   "pip-audit>=2.9",
+  "pypdfium2>=5.16",
   "pytest>=8.4",
   "pyyaml>=6.0.3",
+  "reportlab>=5.2",
   "ruff>=0.14",
   "types-jsonschema",
   "types-pyyaml",
@@ -30,9 +33,12 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "S", "SIM", "PT", "RUF"]
+select = ["E", "F", "I", "UP", "B", "S", "SIM", "PT", "RUF", "TID251"]
 # Türkçe metindeki harfler "belirsiz karakter" sayılmasın.
 ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"PIL.ImageMath".msg = "CVE-2026-137940; scripts/audit-policy.toml istisnası bu yasağa dayanır (TEC-20)"
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101"]
@@ -49,7 +55,7 @@ files = ["apps", "packages", "scripts", "tests"]
 exclude = ["node_modules", "\\.next"]
 
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*"]
+module = ["boto3.*", "botocore.*", "pypdfium2.*", "reportlab.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
