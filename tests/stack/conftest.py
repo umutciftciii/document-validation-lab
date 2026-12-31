@@ -11,7 +11,7 @@ import secrets
 import socket
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -109,6 +109,23 @@ class Stack:
     def get(self, path: str, service: str = "API") -> httpx2.Response:
         port = self.values[f"{service}_PORT"]
         return httpx2.get(f"http://127.0.0.1:{port}{path}", timeout=15, trust_env=False)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """Düşen testin raporuna o anki servis durumunu ve günlükleri ekler; ortam sonra silinir."""
+    report = yield
+    stack = getattr(item, "funcargs", {}).get("stack")
+    if report.when == "call" and report.failed and isinstance(stack, Stack):
+        for command in (["ps", "--all"], ["logs", "--timestamps", "--tail", "60"]):
+            try:
+                text = stack.compose(*command)
+            except AssertionError as error:
+                text = str(error)
+            report.sections.append((f"compose {command[0]}", text))
+    return report
 
 
 @pytest.fixture(scope="session")
