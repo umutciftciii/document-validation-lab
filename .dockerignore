@@ -1,0 +1,14 @@
+*
+!pyproject.toml
+!uv.lock
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps
+!packages
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/tests
+**/.env*
