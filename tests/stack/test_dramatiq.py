@@ -156,3 +156,13 @@ def test_time_limit_cannot_interrupt_native_code(lab: Lab) -> None:
     )
     print(f"python kodu {interrupted:.1f} sn, C çağrısı {native:.1f} sn sonra durdu (sınır 1 sn)")
     assert native > 4  # PDF ve OCR işi ayrı süreçte sınırlandırılmalı (S1-2)
+
+
+def test_closed_broker_leaves_no_connection(stack: Stack) -> None:
+    """Dramatiq'in kendi kapatması bağlantıyı açık bırakır."""
+    broker = make_broker(stack.settings)
+    broker.client.ping()
+    (connection,) = broker.client.connection_pool._available_connections
+    assert connection._sock is not None
+    broker.close()
+    assert connection._sock is None

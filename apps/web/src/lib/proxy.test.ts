@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, expect, test } from "vitest";
 
-import { forward } from "./proxy";
+import { clientAddress, forward } from "./proxy";
 
 let server: Server | undefined;
 afterEach(() => server?.close());
@@ -37,6 +37,31 @@ test("yalnızca bilinen başlıklar geçer", async () => {
   expect(seen).not.toHaveProperty("x-api-key");
   expect(response.headers.getSetCookie()).toEqual(["a=1; HttpOnly", "b=2"]);
   expect(response.headers.has("server")).toBe(false);
+});
+
+test("istemci adresi yalnızca güvenilen vekilin yazdığı yerden alınır", async () => {
+  expect(clientAddress("1.2.3.4", 0)).toBeNull();
+  expect(clientAddress("1.2.3.4", Number("bozuk"))).toBeNull();
+  expect(clientAddress(null, 1)).toBeNull();
+  expect(clientAddress("uydurma, 203.0.113.7", 1)).toBe("203.0.113.7");
+  expect(clientAddress("uydurma, 203.0.113.7, 10.0.0.1", 2)).toBe("203.0.113.7");
+  expect(clientAddress("203.0.113.7", 2)).toBeNull();
+
+  let seen: IncomingMessage["headers"] = {};
+  const url = await upstream((request, response) => {
+    seen = request.headers;
+    response.end();
+  });
+  const headers = {
+    "X-Forwarded-For": "uydurma, 203.0.113.7",
+    "X-DocFlow-Client-Address": "9.9.9.9",
+    "X-DocFlow-Web-Key": "uydurma",
+  };
+  await forward(new Request("http://web/v1/flows", { headers }), url, { key: "k", trustedProxies: 1 });
+  expect(seen).toMatchObject({ "x-docflow-client-address": "203.0.113.7", "x-docflow-web-key": "k" });
+  await forward(new Request("http://web/v1/flows", { headers }), url, { key: "k", trustedProxies: 0 });
+  expect(seen).not.toHaveProperty("x-docflow-client-address");
+  expect(seen).not.toHaveProperty("x-docflow-web-key");
 });
 
 test("gövde, yol ve durum değişmeden geçer", async () => {

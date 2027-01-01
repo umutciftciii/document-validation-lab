@@ -149,6 +149,7 @@ services:
     environment:
       <<: *app-env
       DOCFLOW_WEBHOOK_KEY: ${DOCFLOW_WEBHOOK_KEY:?}
+      DOCFLOW_WEB_KEY: ${DOCFLOW_WEB_KEY:?}
     networks: [published, backend]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on:
@@ -319,6 +320,8 @@ services:
       dockerfile: infra/docker/web.Dockerfile
     environment:
       DOCFLOW_API_URL: http://api:8000
+      DOCFLOW_WEB_KEY: ${DOCFLOW_WEB_KEY:?}
+      DOCFLOW_TRUSTED_PROXIES: ${DOCFLOW_TRUSTED_PROXIES:-0}
     networks: [published, backend]
     ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
     healthcheck:

@@ -7,7 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from docflow_core.passwords import verify_password
-from docflow_core.settings import Settings
+from docflow_core.settings import ApiSettings
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,6 +20,7 @@ from docflow_api.access import (
     csrf_token,
     digest,
 )
+from docflow_api.client_address import client_address
 from docflow_api.errors import invalid, unauthenticated
 from docflow_api.rate_limit import LoginLimiter
 
@@ -54,7 +55,7 @@ class Session(BaseModel):
     expires_at: datetime
 
 
-def make_router(settings: Settings) -> APIRouter:
+def make_router(settings: ApiSettings) -> APIRouter:
     router = APIRouter(prefix="/v1/auth")
 
     def set_cookie(response: Response, value: str, lifetime: timedelta) -> None:
@@ -71,7 +72,7 @@ def make_router(settings: Settings) -> APIRouter:
     def login(body: LoginRequest, request: Request, response: Response) -> Session:
         limiter: LoginLimiter = request.app.state.login_limiter
         pool = request.app.state.pool
-        address = request.client.host if request.client else ""
+        address = client_address(request, settings.web_key)
         email = body.email.strip().lower()
         limiter.attempt(address, email)
 
