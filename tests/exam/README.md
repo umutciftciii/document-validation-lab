@@ -17,7 +17,7 @@ Public CI'a aktarım kuralı PDF taşımaz; bu yüzden belgeler depoya konmaz. `
 3. Açıldıktan sonra sonuca bakılarak kural, istem veya eşik değiştirilirse set artık sınav seti değildir; yeni set gerekir.
 4. Çıkarıcı kodu, istemi ve testleri bu klasördeki etiketlerden alıntı yapmaz.
 
-**Durum:** Türkçe 3 **kapalıdır**; S4-11'de bir kez ölçülecek. Türkçe ve Yabancı S2-5'te (docs/11), Türkçe 2 S3-4'te (docs/12) 01.01.2027'de açıldı. Bu üçü artık yalnızca geliştirme setidir; sonuçları başarı ölçüsü olarak gösterilmez.
+**Durum:** Kapalı set yoktur. Türkçe ve Yabancı S2-5'te (docs/11), Türkçe 2 S3-4'te (docs/12), Türkçe 3 S4-11'de (docs/16) 01.01.2027'de açıldı. Hepsi artık yalnızca geliştirme setidir; sonuçları başarı ölçüsü olarak gösterilmez. Sonraki ölçüm yeni bir kapalı set ister.
 
 ## Ölçüt
 - **Tam doğru belge:** Bütün alanlar ve bütün kalemler doğru, fazla kalem yok, belgede olmayan değer boş. Tek harf hatası belgeyi düşürür.

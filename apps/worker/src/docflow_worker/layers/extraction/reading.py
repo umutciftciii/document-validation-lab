@@ -36,8 +36,9 @@ MONTHS = {
     for number, name in enumerate(names.split(), start=1)
 }
 NUMBER = re.compile(r"\(?-?\d[\d.,']*\)?-?")
-# Tutara yapışık para birimi: ₺1.250,00 veya 1.250,00TL
-CURRENCY_MARK = re.compile(r"^(?:[A-Za-z]{1,3}\$?|[₺€$£])|(?:[A-Za-z]{2,3}|[₺€$£])$")
+# Tutara yapışık para birimi (₺1.250,00, TRY1.250,00) ve sayıya yapışık birim (1.250,00TL, 2,25Adet)
+MARK_BEFORE = re.compile(r"^(?:[A-Za-z]{1,2}\$|[A-Za-z]{3}|TL|R|Rs|[₺€$£])(?=\d)")
+MARK_AFTER = re.compile(r"(?<=\d)(?:[^\W\d_]{1,6}\.?|[₺€$£])$")
 THOUSANDS = re.compile(r"\d{3}(?:[.,]\d{1,4})?")
 DATES = (
     (re.compile(r"\b(\d{4})[-./](\d{1,2})[-./](\d{1,2})\b"), ("ymd",)),
@@ -99,6 +100,10 @@ def fold(text: str) -> str:
 
 def is_currency(text: str) -> bool:
     return text.lower() in CURRENCIES or text in CURRENCIES.values()
+
+
+def without_mark(text: str) -> str:
+    return MARK_AFTER.sub("", MARK_BEFORE.sub("", text))
 
 
 def split_label(word: Word) -> list[Word]:
@@ -225,7 +230,7 @@ class Reading:
         for position, token in enumerate(line):
             text = token.text.strip("*:;|")
             percent = "%" in text
-            text = CURRENCY_MARK.sub("", CURRENCY_MARK.sub("", text.replace("%", "")))
+            text = without_mark(text.replace("%", ""))
             if NUMBER.fullmatch(text) and (read := digits(text)):
                 yield *read, (token,), index, percent
             if not re.fullmatch(r"-?\d{1,3}", text):
@@ -233,7 +238,7 @@ class Reading:
             # Binlikleri boşlukla ayrılmış sayı: 1 250,00
             parts = [token]
             for following in line[position + 1 :]:
-                more = CURRENCY_MARK.sub("", following.text)
+                more = without_mark(following.text)
                 near = following.box[0] - parts[-1].box[2] < WIDE_GAP * token.height
                 if not (near and THOUSANDS.fullmatch(more)):
                     break

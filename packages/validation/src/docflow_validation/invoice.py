@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 
 from docflow_contracts.tax_ids import is_valid, normal
 from docflow_contracts.types import Extraction, FieldValue, ReasonCode
 
-from docflow_validation.rules import CodeRule, OwnRule, Rule, Verdict
+from docflow_validation.rules import Cell, CodeRule, OwnRule, Rule, Verdict
 
 TOLERANCE = Decimal("0.02")  # kuruş yuvarlaması (docs/04)
 LEAST_DIGITS = 5  # yabancı numaralar dahil; daha azı numara değildir
@@ -48,6 +48,31 @@ def payable(extraction: Extraction) -> Verdict:
 
 
 def line_items(extraction: Extraction) -> Verdict:
+    """Kalemler hem kendi içinde hem ara toplamla tutarlı olmalıdır."""
+    cells = tuple(odd_cells(extraction.tables.get("line_items", [])))
+    added = lines_add_up(extraction)
+    return Verdict(checked=added.checked or bool(cells), fields=added.fields, cells=cells)
+
+
+def odd_cells(rows: Sequence[Mapping[str, FieldValue]]) -> Iterator[Cell]:
+    """Öbür kalemlerde dolu sütundaki boşluk ve miktarla çarpımı aşan tutar.
+
+    Tutarın küçük olması hata değildir: şemada iskonto sütunu yoktur.
+    """
+    for index, row in enumerate(rows):
+        for name in ("quantity", "unit_price"):
+            if amount(row, name) is None and any(amount(other, name) is not None for other in rows):
+                yield "line_items", index, name
+        quantity, price, line = (amount(row, n) for n in ("quantity", "unit_price", "line_total"))
+        if quantity is None or price is None or line is None:
+            continue
+        # Birim fiyat basılırken yuvarlanmış olabilir; fark miktarla büyür.
+        rounding = quantity * Decimal(1).scaleb(min(int(price.as_tuple().exponent), 0)) / 2
+        if line > quantity * price + max(TOLERANCE, rounding):
+            yield "line_items", index, "quantity"
+
+
+def lines_add_up(extraction: Extraction) -> Verdict:
     net = amount(extraction.fields, "subtotal")
     lines = [amount(row, "line_total") for row in extraction.tables.get("line_items", [])]
     known = [line for line in lines if line is not None]

@@ -9,7 +9,7 @@ from docflow_contracts.types import DocumentSchema, DocumentText, Extraction
 from docflow_worker.layers.extraction import invoice
 from docflow_worker.layers.extraction.grounding import ground
 from docflow_worker.layers.extraction.reading import WIDE_GAP, Reading
-from docflow_worker.layers.extraction.rows import complete, finish_text
+from docflow_worker.layers.extraction.rows import complete, finish_text, settle_cells
 
 COLUMNS = 120
 
@@ -53,6 +53,8 @@ def assemble(
     for table in schema.tables:
         finish_text(result.lines[table.name], result.tables[table.name], reading, table)
         found = complete(result.lines[table.name], result.tables[table.name], reading, table)
+        result.lines[table.name] = [line for line, _ in found]
+        found = settle_cells([line for line, _ in found], [row for _, row in found], reading, table)
         result.lines[table.name] = [line for line, _ in found]
         result.tables[table.name] = [row for _, row in found]
     if invoice.applies(schema):

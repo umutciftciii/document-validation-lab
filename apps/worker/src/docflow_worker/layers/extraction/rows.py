@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from docflow_contracts.types import FieldValue, TableDefinition
+from dataclasses import dataclass, replace
+from itertools import pairwise
+from statistics import median
+
+from docflow_contracts.types import BBox, FieldValue, TableDefinition
 
 from docflow_worker.layers.extraction.grounding import NOT_FOUND, NUMERIC, Row
 from docflow_worker.layers.extraction.reading import (
@@ -10,6 +14,7 @@ from docflow_worker.layers.extraction.reading import (
     Line,
     Number,
     Reading,
+    Token,
     is_currency,
     join,
     segments,
@@ -17,6 +22,13 @@ from docflow_worker.layers.extraction.reading import (
 
 type Span = tuple[float, float]
 REACH = 0.04  # sayfa genişliğine oranla
+EDGE = 0.01  # sütunun sol kenarından sapma
+# Satır yüksekliği cinsinden
+LEADING = 0.6  # hücre içindeki iki satırın arası
+OFF = 0.8  # hücrenin, satırın sayılarıyla hizasından sapması
+SKIP = 0.2  # hiçbir hücreye girmeyen satırın bedeli
+CELL_LINES = 8
+ALIGNMENTS = ("middle", "top", "bottom")
 
 
 def complete(
@@ -85,6 +97,226 @@ def finish_text(
                             value=f"{value.value} {more}", raw_value=raw, evidence=evidence
                         )
                         value = row[column.name]
+
+
+@dataclass(frozen=True)
+class Part:
+    """Metin sütunundaki tek satır. Yerler satır yüksekliği cinsindendir, sayfa eğikliği düşülür."""
+
+    page: int
+    top: float
+    bottom: float
+    tokens: Line
+    following: Line  # aynı satırda, geniş boşluktan sonra gelenler
+
+
+def settle_cells(
+    lines: list[int], rows: list[Row], reading: Reading, table: TableDefinition
+) -> list[tuple[int, Row]]:
+    """Metin sütununu hücre hücre okur: çok satırlı metin kesilmez, komşu satıra kaymaz.
+
+    Hücrenin üste, ortaya veya alta hizalı olduğu bütün tabloya birlikte bakılarak anlaşılır. Her
+    satırın sayılarına karşılık bir hücre çıkmıyorsa tabloya dokunulmaz.
+    """
+    found = list(zip(lines, rows, strict=True))
+    texts = [column.name for column in table.columns if column.type == "string"]
+    numeric = [column.name for column in table.columns if column.type in NUMERIC]
+    numbered = [i for i, row in enumerate(rows) if any(row[name].evidence for name in numeric)]
+    left = text_edge([row[name] for row in rows for name in texts])
+    if len(texts) != 1 or not numbered or left is None:
+        return found
+    places = {name: span for name in numeric if (span := span_of(name, rows))}
+    right = min((span[0] for span in places.values() if span[0] > left), default=1.0)
+    column = TextColumn(reading, left, right, list(places.values()))
+    anchors = [column.anchor([rows[i][name] for name in numeric]) for i in numbered]
+    parts = column.parts(anchors)
+    shared = [share for mode in ALIGNMENTS if (share := share_parts(anchors, parts, mode))]
+    if not shared:
+        return found
+    read = [rows[i][texts[0]] for i in numbered]
+
+    def misfit(share: tuple[float, list[Line]]) -> float:
+        # Hizalar eşit tutuyorsa modelin okuduğu metinlere uyan bölüşüm seçilir.
+        return share[0] + SKIP / 2 * sum(
+            not starts_in(value, cell) for value, cell in zip(read, share[1], strict=True)
+        )
+
+    _, cells = min(shared, key=misfit)
+    for i, cell in zip(numbered, cells, strict=True):
+        rows[i][texts[0]] = reading.text_value(cell)
+    taken = {token for cell in cells for token in cell}
+    return [
+        item
+        for i, item in enumerate(found)
+        if i in numbered or not covered(item[1][texts[0]], taken)
+    ]
+
+
+def text_edge(values: list[FieldValue]) -> float | None:
+    """Metinlerin en az yarısının başladığı sol kenar."""
+    edges = [value.evidence.bbox[0] for value in values if value.evidence and value.evidence.bbox]
+    if not edges:
+        return None
+    groups = [[other for other in edges if abs(edge - other) <= EDGE] for edge in edges]
+    best = max(groups, key=len)
+    return median(best) if 2 * len(best) >= len(values) else None
+
+
+class TextColumn:
+    def __init__(self, reading: Reading, left: float, right: float, numbers: list[Span]) -> None:
+        self._reading, self._left, self._right, self._numbers = reading, left, right, numbers
+        self._height = median(token.height for line in reading.lines for token in line)
+        slopes: dict[int, list[float]] = {}
+        for line in reading.lines:
+            width = line[-1].box[0] - line[0].box[0]
+            if width > 0.4:
+                slope = (line[-1].middle - line[0].middle) / width
+                slopes.setdefault(line[0].page, []).append(slope)
+        self._slopes = {page: median(found) for page, found in slopes.items()}
+
+    def _flat(self, page: int, box: BBox) -> tuple[float, float]:
+        lean = self._slopes.get(page, 0.0) * (box[0] + box[2]) / 2
+        return (box[1] - lean) / self._height, (box[3] - lean) / self._height
+
+    def anchor(self, values: list[FieldValue]) -> tuple[int, float]:
+        """Satırın sayılarının sayfası ve dikey ortası."""
+        places = [(e.page, e.bbox) for value in values if (e := value.evidence) and e.bbox]
+        page = places[0][0] or 1
+        return page, median(sum(self._flat(page, box)) / 2 for at, box in places if at == page)
+
+    def parts(self, anchors: list[tuple[int, float]]) -> list[Part]:
+        """Sütunun sol kenarında başlayan satırlar; tablo başlığı ve toplamlar dışarıda kalır."""
+        found: list[Part] = []
+        for page in sorted({page for page, _ in anchors}):
+            first = min(y for at, y in anchors if at == page)
+            last = max(y for at, y in anchors if at == page)
+            kept: list[Part] = []
+            for line in (line for line in self._reading.lines if line[0].page == page):
+                middle = sum(self._flat(page, join(line))) / 2
+                if middle < first - 0.5 and self._heading(line):
+                    kept = []
+                    continue
+                if middle > last + 0.5 and self._amounts(line):
+                    break
+                inside = [t for t in line if self._left - EDGE <= t.box[0]]
+                inside = [t for t in inside if t.box[2] <= self._right + EDGE]
+                part = segments(inside)[0] if inside else []
+                if part and abs(part[0].box[0] - self._left) <= EDGE:
+                    kept.append(
+                        Part(page, *self._flat(page, join(part)), part, inside[len(part) :])
+                    )
+            found += kept
+        edge = self._next_column(found, anchors)
+        cut = [(part, [t for t in part.tokens if t.box[0] < edge - EDGE / 2]) for part in found]
+        return [replace(part, tokens=tokens) for part, tokens in cut if tokens]
+
+    def _next_column(self, parts: list[Part], anchors: list[tuple[int, float]]) -> float:
+        """Metne geniş boşluk bırakmadan bitişen sütunun (ör. ürün kodu) sol kenarı.
+
+        Uzunlukları farklı metinlerin ardından, satırların çoğunda aynı yerde başlayan kelimedir.
+        """
+        beside = [
+            part
+            for part in parts
+            if any(p == part.page and part.top - 0.5 <= y <= part.bottom + 0.5 for p, y in anchors)
+        ]
+        least = max(3, 0.6 * len(anchors))
+        for edge in sorted({t.box[0] for p in beside for t in [*p.tokens, *p.following][1:]}):
+            before = [
+                left.box[2]
+                for part in beside
+                for left, right in pairwise([*part.tokens, *part.following[:1]])
+                if abs(right.box[0] - edge) <= EDGE / 2
+            ]
+            crossed = any(
+                t.box[0] < edge - EDGE / 2 and t.box[2] > edge
+                for part in parts
+                for t in part.tokens
+            )
+            if len(before) >= least and max(before) - min(before) > 2 * EDGE and not crossed:
+                return edge
+        return 1.0 + EDGE
+
+    def _amounts(self, line: Line) -> bool:
+        """Kalemlerden sonra gelen, sayı sütununda sayı taşıyan satır toplamdır."""
+        return any(
+            token.box[0] < right and token.box[2] > left and any(c.isdigit() for c in token.text)
+            for token in line
+            for left, right in self._numbers
+        )
+
+    def _heading(self, line: Line) -> bool:
+        """Sayı sütununun üstünde sayı değil sözcük duruyor."""
+        return any(
+            token.box[0] < right
+            and token.box[2] > left
+            and not is_currency(token.text)
+            and any(c.isalpha() for c in token.text)
+            and not any(c.isdigit() for c in token.text)
+            for token in line
+            for left, right in self._numbers
+        )
+
+
+def share_parts(
+    anchors: list[tuple[int, float]], parts: list[Part], mode: str
+) -> tuple[float, list[Line]] | None:
+    """Satırları sırayla hücrelere böler; sonuç, hizadan toplam sapma ve satır başına metindir.
+
+    Her kaleme aralıksız en az bir satır düşer. Dışarıda bırakılan satır da sapma sayılır.
+    """
+    best: dict[int, tuple[float, list[Line]]] = {n: (n * SKIP, []) for n in range(len(parts) + 1)}
+    for page, middle in anchors:
+        following: dict[int, tuple[float, list[Line]]] = {}
+        for start, (cost, cells) in best.items():
+            for end in range(start + 1, min(start + CELL_LINES, len(parts)) + 1):
+                block = parts[start:end]
+                if block[0].page != page or (end - start > 1 and not joined(*block[-2:])):
+                    break
+                top = (block[0].top + block[0].bottom) / 2
+                bottom = (block[-1].top + block[-1].bottom) / 2
+                place = {"top": top, "bottom": bottom, "middle": (top + bottom) / 2}[mode]
+                tokens = [token for part in block for token in part.tokens]
+                if abs(place - middle) > OFF or not any(
+                    c.isalpha() for t in tokens for c in t.text
+                ):
+                    continue
+                total = cost + abs(place - middle)
+                if end not in following or total < following[end][0]:
+                    following[end] = total, [*cells, tokens]
+        best = {}
+        for end in range(len(parts) + 1):
+            options = [following[end]] if end in following else []
+            if end - 1 in best:
+                options.append((best[end - 1][0] + SKIP, best[end - 1][1]))
+            if options:
+                best[end] = min(options, key=lambda option: option[0])
+    return best.get(len(parts))
+
+
+def joined(above: Part, below: Part) -> bool:
+    return above.page == below.page and below.top - above.bottom <= LEADING
+
+
+def starts_in(value: FieldValue, cell: Line) -> bool:
+    evidence = value.evidence
+    return not (evidence and evidence.bbox) or (
+        cell[0].page == evidence.page and abs(cell[0].box[1] - evidence.bbox[1]) <= 0.001
+    )
+
+
+def covered(value: FieldValue, taken: set[Token]) -> bool:
+    """Sayısız satırın metni başka bir kalemin hücresindeyse o satır ayrı kalem değildir."""
+    evidence = value.evidence
+    if not (evidence and evidence.bbox):
+        return False
+    x0, y0, x1, y1 = evidence.bbox
+    return any(
+        token.page == evidence.page
+        and x0 <= (token.box[0] + token.box[2]) / 2 <= x1
+        and y0 <= token.middle <= y1
+        for token in taken
+    )
 
 
 def span_of(name: str, rows: list[Row]) -> Span | None:
