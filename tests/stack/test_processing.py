@@ -39,7 +39,7 @@ VERSIONS = {
     "ocr": "mock-1",
     "classifier": "mock-1",
     "extractor": "mock-1",
-    "validator": "rules-3",
+    "validator": "rules-4",
 }
 
 

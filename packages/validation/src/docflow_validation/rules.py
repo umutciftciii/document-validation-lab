@@ -7,13 +7,16 @@ from dataclasses import dataclass
 
 from docflow_contracts.types import Extraction
 
+type Cell = tuple[str, int, str]  # tablo, satır, sütun
+
 
 @dataclass(frozen=True)
 class Verdict:
-    """`checked=False`: kurala bakılamadı. `fields`: kuralı bozan başlık alanları."""
+    """`checked=False`: kurala bakılamadı. `fields` ve `cells`: kuralı bozan değerler."""
 
     checked: bool
     fields: tuple[str, ...] = ()
+    cells: tuple[Cell, ...] = ()
 
     @classmethod
     def unchecked(cls) -> Verdict:
