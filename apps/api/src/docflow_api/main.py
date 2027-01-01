@@ -37,7 +37,7 @@ from docflow_api import (
 )
 from docflow_api.access_log import AccessLogMiddleware
 from docflow_api.body_limit import BodyLimitMiddleware
-from docflow_api.rate_limit import LoginLimiter
+from docflow_api.rate_limit import LoginLimiter, RequestLimiter
 
 # Kuyruk kapalıyken belge kabul edilebilir: outbox bekler (ADR-009). Bu yüzden zorunlu değildir.
 REQUIRED = frozenset({"postgres", "object_storage"})
@@ -78,6 +78,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app = FastAPI(title="DocFlow AI", openapi_url=None, lifespan=lifespan)
     app.state.pool = pool
     app.state.login_limiter = LoginLimiter(settings)
+    app.state.request_limiter = RequestLimiter(settings)
     app.state.webhook_secrets = SecretBox(settings.webhook_key)
     app.state.object_store = ObjectStore(settings)
     app.add_middleware(BodyLimitMiddleware, limits={"/v1/documents": documents.MAX_BODY_BYTES})

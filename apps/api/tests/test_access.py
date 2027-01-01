@@ -147,3 +147,19 @@ def test_own_tax_ids(numbers: list[str], valid: bool) -> None:
     else:
         with pytest.raises(ValidationError):
             TenantSettings(tax_ids=numbers, retention_days=30)
+
+
+def test_uploaded_file_is_never_served() -> None:
+    """Zararlı dosya stratejisi buna dayanır (TEC-74): API yalnızca JSON ve önizleme verir.
+
+    Dosyanın kendisini veren bir uç eklenecekse önce zararlı dosya taraması gerekir.
+    """
+    kinds = {
+        kind
+        for path in SPEC["paths"].values()
+        for operation in path.values()
+        if isinstance(operation, dict)
+        for response in operation.get("responses", {}).values()
+        for kind in response.get("content", {})
+    }
+    assert kinds == {"application/json", "image/png"}

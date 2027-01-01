@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import httpx2
 import psycopg
 import pytest
+import redis
 from docflow_core.passwords import hash_password
 from docflow_core.seed import ROLES, demo_id
 
@@ -527,3 +528,28 @@ def test_auth_functions_belong_to_restricted_role(admin: psycopg.Connection[Any]
     assert writable == []
     schema = admin.execute("SELECT has_schema_privilege('docflow_auth', 'public', 'CREATE')")
     assert schema.fetchone() == (False,)
+
+
+# --- İstek sınırı ---
+
+
+def test_tenant_cannot_starve_the_others(client: Client, stack: Stack) -> None:
+    """Sayaç sınıra getirilir; 1200 istek atılmaz."""
+    mine, theirs = client.session(A), client.session(B)
+
+    def fill(minute: int) -> None:
+        with redis.Redis.from_url(stack.settings.queue_url.get_secret_value()) as valkey:
+            valkey.set(f"docflow:requests:{demo_id(A)}:{minute}", 1200, ex=120)
+
+    now = int(time.time()) // 60
+    fill(now)
+    fill(now + 1)
+    try:
+        response = client.call("GET", "/v1/flows", mine)
+        assert code(response) == (429, "RATE_LIMITED")
+        assert 0 < int(response.headers["Retry-After"]) <= 60
+        assert client.call("GET", "/v1/flows", theirs).status_code == 200
+    finally:
+        with redis.Redis.from_url(stack.settings.queue_url.get_secret_value()) as valkey:
+            valkey.delete(*(f"docflow:requests:{demo_id(A)}:{m}" for m in (now, now + 1)))
+    assert client.call("GET", "/v1/flows", mine).status_code == 200
