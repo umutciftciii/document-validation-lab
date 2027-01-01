@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from datetime import datetime
 from typing import Any, BinaryIO
 from uuid import UUID
 
@@ -32,12 +34,17 @@ def make_client(settings: Settings, *, timeout: float = 10, attempts: int = 3) -
     )
 
 
+def document_prefix(tenant_id: UUID, document_id: UUID) -> str:
+    """Belgenin bütün nesneleri bunun altındadır; silme buna dayanır."""
+    return f"{tenant_id}/{document_id}/"
+
+
 def original_key(tenant_id: UUID, document_id: UUID) -> str:
-    return f"{tenant_id}/{document_id}/original"
+    return f"{document_prefix(tenant_id, document_id)}original"
 
 
 def page_key(tenant_id: UUID, document_id: UUID, page: int) -> str:
-    return f"{tenant_id}/{document_id}/pages/{page}.png"
+    return f"{document_prefix(tenant_id, document_id)}pages/{page}.png"
 
 
 class StorageUnavailable(Exception):
@@ -71,6 +78,26 @@ class ObjectStore:
             self.client.delete_object(Bucket=self.bucket, Key=key)
         except (BotoCoreError, ClientError) as error:
             raise StorageUnavailable from error
+
+    def walk(self, prefix: str) -> Iterator[tuple[str, datetime]]:
+        """Önekin altındaki anahtarlar ve son değişme zamanları."""
+        pages = self.client.get_paginator("list_objects_v2")
+        try:
+            for page in pages.paginate(Bucket=self.bucket, Prefix=prefix):
+                for item in page.get("Contents", []):
+                    yield item["Key"], item["LastModified"]
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUnavailable from error
+
+    def delete_prefix(self, prefix: str) -> None:
+        """Altında nesne kalmayınca döner."""
+        for _ in range(3):
+            keys = [key for key, _ in self.walk(prefix)]
+            if not keys:
+                return
+            for key in keys:
+                self.delete(key)
+        raise StorageUnavailable
 
 
 def ensure_bucket(client: Any, bucket: str) -> None:

@@ -106,6 +106,9 @@ services:
       - -volume.max=0
       - -master.volumeSizeLimitMB=256
       - -master.telemetry=false
+      # Silinen dosya ancak birim sıkıştırılınca diskten kalkar: saatte bir, çok az atık varken de.
+      - -master.garbageThreshold=0.0001
+      - -master.vacuumIntervalSeconds=3600
       # Tek düğümde taşınacak bağlantı yok; varsayılan 10 saniye kapanışı uzatır.
       - -volume.preStopSeconds=1
     volumes: ["seaweedfs-data:/data"]
@@ -225,6 +228,28 @@ services:
       retries: 6
       start_period: 10s
       start_interval: 1s
+
+  # Silinen ve süresi dolan belgelerin dosyalarını ve verisini kalıcı olarak siler.
+  cleaner:
+    <<: *hardened
+    image: docflow-worker
+    pull_policy: never
+    command: [python, -m, docflow_worker.cleaner]
+    environment:
+      <<: *app-env
+      DOCFLOW_DISPATCHER_DATABASE_URL: postgresql://docflow_dispatcher:${DOCFLOW_DISPATCHER_PASSWORD:?}@postgres:5432/docflow
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      storage-init: {condition: service_completed_successfully}
+      worker: {condition: service_started} # imajı worker derler
+    healthcheck:
+      test: [CMD, python, -m, docflow_worker.cleaner, --health]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+      start_interval: 1s
+    mem_limit: 256m
 
   # İnternete çıkan tek servis. Nesne deposuna ve modele erişimi yoktur.
   webhooks:

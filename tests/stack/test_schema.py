@@ -28,13 +28,13 @@ GLOBAL_TABLES = {"tenant", "user_account"}
 
 ROWS = """
 INSERT INTO session (tenant_id, user_id, token_hash, expires_at)
-  VALUES (%(tenant)s, %(user)s, decode(md5(random()::text), 'hex'), now());
+  VALUES (%(tenant)s, %(user)s, decode(md5(random()::text), 'hex'), now() + interval '1 day');
 INSERT INTO api_key (tenant_id, name, prefix, secret_hash, scopes)
   VALUES (%(tenant)s, 'test', %(tenant)s::text, '\\x00', '{documents:read}');
 INSERT INTO document (id, tenant_id, flow_id, filename, mime_type, byte_size, sha256,
     object_key, expires_at)
   VALUES (%(id)s, %(tenant)s, %(flow)s, 'a.pdf', 'application/pdf', 1, sha256('a'),
-    %(id)s::text, now());
+    %(id)s::text, now() + interval '1 day');
 INSERT INTO processing_job (id, tenant_id, document_id, attempt)
   VALUES (%(id)s, %(tenant)s, %(id)s, 1);
 INSERT INTO extraction (id, tenant_id, document_id, job_id, schema_version_id, revision, status)
@@ -49,7 +49,7 @@ INSERT INTO review_change (tenant_id, document_id, revision, path, new_value, ac
   VALUES (%(tenant)s, %(id)s, 2, 'total', '"1.00"', 'user', %(user)s);
 INSERT INTO outbox_event (tenant_id, topic, payload) VALUES (%(tenant)s, 'job.queued', '{}');
 INSERT INTO idempotency_record (tenant_id, endpoint, key, request_hash, expires_at)
-  VALUES (%(tenant)s, 'documents', 'k', '\\x00', now());
+  VALUES (%(tenant)s, 'documents', 'k', '\\x00', now() + interval '1 day');
 INSERT INTO audit_event (tenant_id, actor_type, action, object_type)
   VALUES (%(tenant)s, 'system', 'test', 'document');
 INSERT INTO webhook_endpoint (id, tenant_id, url, secret_ciphertext, subscribed_events)
@@ -260,13 +260,15 @@ def test_dispatcher_sees_only_queue_data(stack: Stack, documents: dict[UUID, UUI
         connection.execute("SELECT id, tenant_id, next_retry_at FROM webhook_delivery")
         for statement in (
             b"SELECT * FROM document",
+            b"SELECT filename FROM document",
+            b"UPDATE document SET deleted_at = now()",
             b"SELECT endpoint_id FROM webhook_delivery",
             b"UPDATE webhook_delivery SET status = 'dead'",
             b"SELECT value FROM extracted_field",
             b"SELECT secret_ciphertext FROM webhook_endpoint",
             b"SELECT error_code FROM processing_job",
             b"UPDATE processing_job SET status = 'failed'",
-            b"DELETE FROM outbox_event",
+            b"SELECT name FROM tenant",
         ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 connection.execute(statement)

@@ -22,6 +22,7 @@ SERVICES = {
     "seaweedfs",
     "api",
     "worker",
+    "cleaner",
     "dispatcher",
     "webhooks",
     "web",
@@ -72,7 +73,7 @@ def test_ports_are_published_on_localhost_only(stack: Stack) -> None:
 
 def test_application_containers_are_restricted(stack: Stack) -> None:
     for container in stack.containers():
-        if container["Service"] not in {"api", "worker", "dispatcher", "webhooks", "web"}:
+        if container["Service"] in {"postgres", "valkey", "seaweedfs", "model"}:
             continue
         raw = subprocess.check_output(["docker", "inspect", container["ID"]])  # noqa: S603, S607
         info = json.loads(raw)[0]

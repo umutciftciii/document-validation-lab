@@ -55,6 +55,12 @@ class Settings(QueueSettings):
     model_url: str = "http://model:8080"
 
 
+class CleanerSettings(Settings):
+    """Silinecek belgeleri gönderici rolüyle bulur, uygulama rolüyle siler."""
+
+    dispatcher_database_url: SecretStr
+
+
 class ApiSettings(Settings):
     """Webhook gizli değerlerini şifreler. Belge açan worker'a bu anahtar verilmez."""
 
