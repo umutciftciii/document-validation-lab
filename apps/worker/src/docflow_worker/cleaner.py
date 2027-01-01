@@ -1,5 +1,7 @@
 """Temizlikçi: `python -m docflow_worker.cleaner`.
 
+`--after-restore`: veritabanı yedekten dönünce, öteki servisler açılmadan bir kez çalıştırılır.
+
 Silinen veya saklama süresi dolan belgenin dosyalarını ve çıkarılan verisini kalıcı olarak siler.
 Sırası gelenleri `docflow_dispatcher` rolüyle bulur, her belgeyi kendi tenant bağlamında siler.
 
@@ -23,11 +25,15 @@ from docflow_core.logs import configure_logging
 from docflow_core.settings import CleanerSettings
 from docflow_core.storage import ObjectStore, StorageUnavailable, document_prefix
 
+from docflow_worker import leftovers
+
 logger = logging.getLogger(__name__)
 
 type Connection = psycopg.Connection[Any]
 
 INTERVAL_SECONDS = 5
+# Sahipsiz dosya, süresi geçen kayıt ve silme defteri denetimi; açılışta da yapılır.
+LEFTOVERS_SECONDS = 3600
 BATCH = 100
 ALIVE = Path("/tmp/cleaner-alive")  # noqa: S108
 # Bir belgenin dosyalarını silmek deponun süre sınırlarına kadar uzayabilir.
@@ -54,6 +60,7 @@ def purge(connection: Connection, objects: ObjectStore, tenant_id: UUID, documen
         ).rowcount
         if expired:
             audit(connection, tenant_id, "document.expired", document_id)
+    leftovers.record_deletion(objects, tenant_id, document_id)
     objects.delete_prefix(document_prefix(tenant_id, document_id))
     with tenant_transaction(connection, tenant_id):
         for statement in (
@@ -106,6 +113,7 @@ def run(settings: CleanerSettings, stopped: threading.Event) -> None:
     objects = ObjectStore(settings)
     finder_url = settings.dispatcher_database_url.get_secret_value()
     url = settings.database_url.get_secret_value()
+    checked: float | None = None
     while not stopped.is_set():
         try:
             with (
@@ -114,6 +122,11 @@ def run(settings: CleanerSettings, stopped: threading.Event) -> None:
             ):
                 while not stopped.is_set():
                     done = sweep(finder, connection, objects)
+                    if checked is None or time.monotonic() - checked > LEFTOVERS_SECONDS:
+                        leftovers.remove_expired_records(finder, connection)
+                        leftovers.remove_orphans(finder, objects)
+                        leftovers.trim_ledger(objects)
+                        checked = time.monotonic()
                     ALIVE.touch()
                     if done < BATCH:
                         stopped.wait(INTERVAL_SECONDS)
@@ -131,6 +144,12 @@ def main() -> int:
         return 0 if healthy() else 1
     settings = CleanerSettings()
     configure_logging("cleaner", settings.log_level)
+    if sys.argv[1:] == ["--after-restore"]:
+        url = settings.database_url.get_secret_value()
+        with psycopg.connect(url, autocommit=True, connect_timeout=5) as connection:
+            count = leftovers.delete_again(connection, ObjectStore(settings))
+        logger.info("yedekten dönen silinmiş belgeler işaretlendi", extra={"count": count})
+        return 0
     stopped = threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stopped.set())

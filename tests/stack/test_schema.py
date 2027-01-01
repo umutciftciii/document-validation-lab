@@ -28,7 +28,7 @@ GLOBAL_TABLES = {"tenant", "user_account"}
 
 ROWS = """
 INSERT INTO session (tenant_id, user_id, token_hash, expires_at)
-  VALUES (%(tenant)s, %(user)s, decode(md5(random()::text), 'hex'), now());
+  VALUES (%(tenant)s, %(user)s, decode(md5(random()::text), 'hex'), now() + interval '1 day');
 INSERT INTO api_key (tenant_id, name, prefix, secret_hash, scopes)
   VALUES (%(tenant)s, 'test', %(tenant)s::text, '\\x00', '{documents:read}');
 INSERT INTO document (id, tenant_id, flow_id, filename, mime_type, byte_size, sha256,
@@ -49,7 +49,7 @@ INSERT INTO review_change (tenant_id, document_id, revision, path, new_value, ac
   VALUES (%(tenant)s, %(id)s, 2, 'total', '"1.00"', 'user', %(user)s);
 INSERT INTO outbox_event (tenant_id, topic, payload) VALUES (%(tenant)s, 'job.queued', '{}');
 INSERT INTO idempotency_record (tenant_id, endpoint, key, request_hash, expires_at)
-  VALUES (%(tenant)s, 'documents', 'k', '\\x00', now());
+  VALUES (%(tenant)s, 'documents', 'k', '\\x00', now() + interval '1 day');
 INSERT INTO audit_event (tenant_id, actor_type, action, object_type)
   VALUES (%(tenant)s, 'system', 'test', 'document');
 INSERT INTO webhook_endpoint (id, tenant_id, url, secret_ciphertext, subscribed_events)
@@ -268,7 +268,7 @@ def test_dispatcher_sees_only_queue_data(stack: Stack, documents: dict[UUID, UUI
             b"SELECT secret_ciphertext FROM webhook_endpoint",
             b"SELECT error_code FROM processing_job",
             b"UPDATE processing_job SET status = 'failed'",
-            b"DELETE FROM outbox_event",
+            b"SELECT name FROM tenant",
         ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 connection.execute(statement)

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from datetime import datetime
 from typing import Any, BinaryIO
 from uuid import UUID
 
@@ -77,18 +79,20 @@ class ObjectStore:
         except (BotoCoreError, ClientError) as error:
             raise StorageUnavailable from error
 
-    def keys(self, prefix: str) -> list[str]:
-        """Önekin altındaki en çok 1000 anahtar."""
+    def walk(self, prefix: str) -> Iterator[tuple[str, datetime]]:
+        """Önekin altındaki anahtarlar ve son değişme zamanları."""
+        pages = self.client.get_paginator("list_objects_v2")
         try:
-            page = self.client.list_objects_v2(Bucket=self.bucket, Prefix=prefix)
+            for page in pages.paginate(Bucket=self.bucket, Prefix=prefix):
+                for item in page.get("Contents", []):
+                    yield item["Key"], item["LastModified"]
         except (BotoCoreError, ClientError) as error:
             raise StorageUnavailable from error
-        return [item["Key"] for item in page.get("Contents", [])]
 
     def delete_prefix(self, prefix: str) -> None:
         """Altında nesne kalmayınca döner."""
         for _ in range(3):
-            keys = self.keys(prefix)
+            keys = [key for key, _ in self.walk(prefix)]
             if not keys:
                 return
             for key in keys:
