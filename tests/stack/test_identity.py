@@ -157,7 +157,9 @@ CASES = {
     ),
     ("GET", "/v1/reviews/{document_id}/changes"): Case(200, target=lambda c, t: c.processed(t)),
     ("GET", "/v1/tenant/settings"): Case(200),
-    ("PUT", "/v1/tenant/settings"): Case(200, body={"tax_ids": ["1234567890"]}),
+    ("PUT", "/v1/tenant/settings"): Case(
+        200, body={"tax_ids": ["1234567890"], "retention_days": 30}
+    ),
     ("GET", "/v1/webhooks"): Case(200),
     ("POST", "/v1/webhooks"): Case(201, body=WEBHOOK),
     ("DELETE", "/v1/webhooks/{webhook_id}"): Case(204, target=webhook),

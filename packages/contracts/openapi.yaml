@@ -819,7 +819,8 @@ paths:
       tags: [Tenant]
       operationId: updateTenantSettings
       summary: Çalışma alanı ayarlarını değiştir
-      description: Yalnızca sonra işlenecek belgeleri etkiler.
+      description: |
+        Vergi numaraları sonra işlenecek, saklama süresi sonra yüklenecek belgeleri etkiler.
       x-sprint: 3
       x-ready: true
       x-scope: null
@@ -1084,8 +1085,9 @@ components:
     TenantSettings:
       type: object
       additionalProperties: false
-      required: [tax_ids]
+      required: [tax_ids, retention_days]
       properties:
+        retention_days: {$ref: '#/components/schemas/RetentionDays'}
         tax_ids:
           type: array
           maxItems: 20

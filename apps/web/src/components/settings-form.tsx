@@ -18,6 +18,7 @@ export function SettingsForm() {
   const session = useSession();
   const editable = session.role === "owner" || session.role === "admin";
   const [text, setText] = useState<string | null>(null);
+  const [days, setDays] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,6 +30,7 @@ export function SettingsForm() {
       (settings) => {
         setFailure(null);
         setText(settings.tax_ids.join("\n"));
+        setDays(String(settings.retention_days));
       },
       (error: unknown) => {
         if (!controller.signal.aborted && !handleSignedOut(error)) setFailure(failureMessage(error));
@@ -43,7 +45,10 @@ export function SettingsForm() {
     setSaved(false);
     setFailure(null);
     try {
-      const settings = await api.saveSettings({ tax_ids: numbers(text ?? "") }, session.csrf_token);
+      const settings = await api.saveSettings(
+        { tax_ids: numbers(text ?? ""), retention_days: Number(days) },
+        session.csrf_token,
+      );
       setText(settings.tax_ids.join("\n"));
       setSaved(true);
     } catch (error) {
@@ -76,6 +81,22 @@ export function SettingsForm() {
             onChange={(event) => {
               setSaved(false);
               setText(event.target.value);
+            }}
+          />
+          <label htmlFor="retention">{tr.settings.retention}</label>
+          <p id="retention-hint">{tr.settings.retentionHint}</p>
+          <input
+            id="retention"
+            aria-describedby="retention-hint"
+            type="number"
+            min={1}
+            max={3650}
+            required
+            value={days}
+            readOnly={!editable}
+            onChange={(event) => {
+              setSaved(false);
+              setDays(event.target.value);
             }}
           />
           {failure !== null && <Notice kind="error">{failure}</Notice>}

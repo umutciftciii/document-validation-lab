@@ -200,20 +200,28 @@ def check_flow_and_rate(connection: Connection, flow_id: UUID) -> None:
 
 def enqueue(
     connection: Connection,
-    tenant_id: UUID,
+    principal: Principal,
     accepted: DocumentAccepted,
     attempt: int,
     *,
     type_confirmed: bool,
 ) -> None:
     connection.execute(
-        "INSERT INTO processing_job (id, tenant_id, document_id, attempt, type_confirmed)"
-        " VALUES (%s, %s, %s, %s, %s)",
-        [accepted.job_id, tenant_id, accepted.document_id, attempt, type_confirmed],
+        "INSERT INTO processing_job"
+        " (id, tenant_id, document_id, attempt, type_confirmed, request_id)"
+        " VALUES (%s, %s, %s, %s, %s, %s)",
+        [
+            accepted.job_id,
+            principal.tenant_id,
+            accepted.document_id,
+            attempt,
+            type_confirmed,
+            principal.request_id,
+        ],
     )
     connection.execute(
         "INSERT INTO outbox_event (tenant_id, topic, payload) VALUES (%s, 'job.queued', %s)",
-        [tenant_id, Jsonb({"job_id": str(accepted.job_id)})],
+        [principal.tenant_id, Jsonb({"job_id": str(accepted.job_id)})],
     )
 
 
@@ -236,7 +244,7 @@ def enqueue_again(
         raise ApiError(409, "INVALID_STATE", "Belge için deneme hakkı kalmadı.")
     accepted = DocumentAccepted(document_id=document_id, job_id=uuid4())
     confirmed = type_confirmed or last[1]
-    enqueue(connection, principal.tenant_id, accepted, attempt, type_confirmed=confirmed)
+    enqueue(connection, principal, accepted, attempt, type_confirmed=confirmed)
     connection.execute(
         "UPDATE document SET status = 'queued', updated_at = now() WHERE id = %s", [document_id]
     )
@@ -302,7 +310,7 @@ def record(
                 upload.flow_id,
             ],
         )
-        enqueue(connection, principal.tenant_id, accepted, 1, type_confirmed=False)
+        enqueue(connection, principal, accepted, 1, type_confirmed=False)
         principal.audit(
             connection,
             "document.created",
