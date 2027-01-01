@@ -12,11 +12,11 @@ Public CI'a aktarım kuralı PDF taşımaz; bu yüzden belgeler depoya konmaz. `
 
 ## Kurallar
 1. Türkçe ve Yabancı set çıkarıcı yazılmadan, Türkçe 2 doğruluk düzeltmeleri yapılmadan önce donduruldu. Özetler `cevaplar.json`, `cevaplar-2.json` ve `documents.py` içindedir; değişen dosya okunmaz.
-2. **S3-4'e kadar hiçbir okuyucu veya çıkarıcı Türkçe 2 setinde çalıştırılmaz**, yalnızca bir kez ölçülür. Düzeltmeler `tests/samples` ve açılmış iki setle yapılır.
+2. Kapalı bir set hiçbir okuyucuya veya çıkarıcıya verilmez ve yalnızca bir kez ölçülür. Düzeltmeler `tests/samples` ve açılmış setlerle yapılır.
 3. Açıldıktan sonra sonuca bakılarak kural, istem veya eşik değiştirilirse set artık sınav seti değildir; yeni set gerekir.
 4. Çıkarıcı kodu, istemi ve testleri bu klasördeki etiketlerden alıntı yapmaz.
 
-**Durum:** Türkçe 2 kapalıdır. Türkçe ve Yabancı 01.01.2027'de S2-5'te açıldı (docs/11). Bundan sonra yalnızca geliştirme setidir; sonuçları başarı ölçüsü olarak gösterilmez.
+**Durum:** Kapalı set kalmadı. Türkçe ve Yabancı S2-5'te (docs/11), Türkçe 2 S3-4'te (docs/12) 01.01.2027'de açıldı. Üçü de artık yalnızca geliştirme setidir; sonuçları başarı ölçüsü olarak gösterilmez.
 
 ## Ölçüt
 - **Tam doğru belge:** Bütün alanlar ve bütün kalemler doğru, fazla kalem yok, belgede olmayan değer boş. Tek harf hatası belgeyi düşürür.
