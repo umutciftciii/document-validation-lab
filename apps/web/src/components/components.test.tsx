@@ -159,6 +159,147 @@ test("işlenen belge kendiliğinden yenilenir", async () => {
   }
 });
 
+// --- Düzeltme ve karar ---
+
+const sent = () => {
+  const call = calls.filter(({ key }) => key.startsWith("PATCH")).at(-1);
+  return JSON.parse(String(call?.init?.body));
+};
+const answerReview = (update: object) => {
+  routes["PATCH /v1/reviews/d1"] = () => json({ ...example, ...update });
+};
+const press = async (name: string) =>
+  userEvent.click(await screen.findByRole("button", { name }));
+const selectTotal = async () => {
+  await screen.findByRole("region", { name: tr.document.fields });
+  await userEvent.click(document.querySelector('.panel [data-path="total"]')!);
+};
+const fillTotal = async (value: string) => {
+  await selectTotal();
+  const box = screen.getByLabelText<HTMLInputElement>(tr.review.newValue("Vergiler dahil toplam"));
+  await userEvent.clear(box);
+  if (value !== "") await userEvent.type(box, value);
+  return box;
+};
+
+test("düzeltme sözleşmedeki biçimde kaydedilir", async () => {
+  showDocument();
+  answerReview({ revision: 2 });
+  await fillTotal("1.250,5");
+  expect(screen.getByText(tr.review.edited)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: tr.review.approve })).toBeNull();
+  await press(tr.review.save);
+  expect(await screen.findByText(tr.review.saved)).toBeTruthy();
+  expect(sent()).toEqual({
+    action: "save",
+    expected_revision: example.revision,
+    changes: [{ path: "total", value: "1250.5" }],
+  });
+  expect(screen.getByText(tr.document.revision(2))).toBeTruthy();
+});
+
+test("biçimi hatalı değer gönderilmez", async () => {
+  showDocument();
+  const box = await fillTotal("bin");
+  await press(tr.review.save);
+  expect(screen.getByRole("alert").textContent).toBe(tr.review.wrongFormat.decimal);
+  expect(box.getAttribute("aria-invalid")).toBe("true");
+  expect(calls.some(({ key }) => key.startsWith("PATCH"))).toBe(false);
+});
+
+test("uyarısı kalan belge ancak ikinci adımda onaylanır", async () => {
+  showDocument({ ...example, reasons: ["REVIEW_REQUIRED_BY_POLICY", "TOTAL_MISMATCH"] });
+  answerReview({ status: "approved", verified: true, verified_at: "2027-01-01T10:00:00Z" });
+  await press(tr.review.approve);
+  expect(calls.some(({ key }) => key.startsWith("PATCH"))).toBe(false);
+  expect(screen.getAllByText(tr.reason.TOTAL_MISMATCH).length).toBeGreaterThan(1);
+  await press(tr.review.approveAnyway);
+  expect(await screen.findByText(/^Onaylandı: /)).toBeTruthy();
+  expect(sent()).toEqual({ action: "approve", expected_revision: example.revision });
+  expect(screen.queryByRole("button", { name: tr.review.reject })).toBeNull();
+});
+
+test("ret nedeni zorunludur", async () => {
+  showDocument();
+  answerReview({ status: "rejected", decision_reason: "bize ait değil" });
+  await press(tr.review.reject);
+  await press(tr.review.reject);
+  expect(calls.some(({ key }) => key.startsWith("PATCH"))).toBe(false);
+  await userEvent.type(screen.getByLabelText(tr.review.rejectReason), "bize ait değil");
+  await press(tr.review.reject);
+  expect(await screen.findByText("bize ait değil")).toBeTruthy();
+  expect(sent().reason).toBe("bize ait değil");
+});
+
+test("belge bu arada değiştiyse yazılan korunur ve son hâli yüklenebilir", async () => {
+  showDocument();
+  routes["PATCH /v1/reviews/d1"] = () => error(409, "REVISION_CONFLICT");
+  const box = await fillTotal("5,00");
+  await press(tr.review.save);
+  expect(await screen.findByText(tr.review.conflict)).toBeTruthy();
+  expect(box.value).toBe("5,00");
+  routes["GET /v1/documents/d1/result"] = () => json({ ...example, revision: 7 });
+  await press(tr.review.reload);
+  expect(await screen.findByText(tr.document.revision(7))).toBeTruthy();
+  expect(screen.queryByText(tr.review.edited)).toBeNull();
+});
+
+test("satırı olmayan tabloya satır eklenir", async () => {
+  showDocument(nothing);
+  await press(tr.review.addRow);
+  const cell = document.querySelector<HTMLElement>('[data-path="line_items[0].line_total"]')!;
+  await userEvent.click(cell);
+  await userEvent.type(screen.getByLabelText(tr.review.newValue("Tutar, 1. satır")), "10,00");
+  routes["PATCH /v1/reviews/d1"] = () => json({ ...nothing, revision: 2 });
+  await press(tr.review.save);
+  await screen.findByText(tr.review.saved);
+  expect(sent().changes).toEqual([{ path: "line_items[0].line_total", value: "10.00" }]);
+});
+
+test("kaydedilmemiş değişiklikle ayrılırken sorulur", async () => {
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  showDocument();
+  await fillTotal("5,00");
+  const link = screen.getByRole("link", { name: new RegExp(tr.actions.backToList) });
+  const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+  link.dispatchEvent(event);
+  expect(ask).toHaveBeenCalledWith(tr.review.leave);
+  expect(event.defaultPrevented).toBe(true);
+});
+
+test.each(["viewer", "developer"] as const)("%s düzeltemez ve karar veremez", async (role) => {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  showDocument();
+  await selectTotal();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  for (const name of [tr.review.approve, tr.review.reject, tr.review.addRow]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
+});
+
+test("geçmiş açılınca yüklenir", async () => {
+  const change = {
+    id: "c1",
+    revision: 2,
+    path: "total",
+    old_value: "1200.00",
+    new_value: null,
+    actor_type: "user",
+    actor_id: "u",
+    reason: "okunmuyor",
+    created_at: "2027-01-01T10:00:00Z",
+  };
+  routes["GET /v1/reviews/d1/changes"] = () => json({ items: [change], next_cursor: null });
+  showDocument({ ...example, document_id: "d1", revision: 2 });
+  await screen.findByText(tr.review.history);
+  expect(calls.some(({ key }) => key.endsWith("/changes"))).toBe(false);
+  await userEvent.click(screen.getByText(tr.review.history));
+  const item = (await screen.findByText("1.200,00", { selector: "del" })).closest("li")!;
+  expect(item.textContent).toContain(tr.review.empty);
+  expect(item.textContent).toContain(tr.review.you);
+  expect(item.textContent).toContain("okunmuyor");
+});
+
 // --- Oturum ---
 
 test("oturum yoksa girişe gidilir", async () => {

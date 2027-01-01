@@ -6,6 +6,8 @@ import type {
   ErrorCode,
   ExtractionResult,
   Flow,
+  ReviewChange,
+  ReviewRequest,
   Session,
   TenantSettings,
 } from "@/lib/contract";
@@ -56,6 +58,7 @@ export interface Credentials {
 }
 
 export const documentPath = (id: string) => `/v1/documents/${encodeURIComponent(id)}`;
+const reviewPath = (id: string) => `/v1/reviews/${encodeURIComponent(id)}`;
 export const pagePath = (id: string, page: number) => `${documentPath(id)}/pages/${page}`;
 
 export const api = {
@@ -81,6 +84,17 @@ export const api = {
   document: (id: string, signal: AbortSignal) => request<DocumentRecord>(documentPath(id), { signal }),
   result: (id: string, signal: AbortSignal) =>
     request<ExtractionResult>(`${documentPath(id)}/result`, { signal }),
+  review: (id: string, body: ReviewRequest, csrfToken: string) =>
+    request<ExtractionResult>(reviewPath(id), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify(body),
+    }),
+  changes: (id: string, cursor: string | null, signal?: AbortSignal) =>
+    request<Page<ReviewChange>>(
+      `${reviewPath(id)}/changes${cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`}`,
+      { signal },
+    ),
   settings: (signal: AbortSignal) => request<TenantSettings>("/v1/tenant/settings", { signal }),
   saveSettings: (settings: TenantSettings, csrfToken: string) =>
     request<TenantSettings>("/v1/tenant/settings", {

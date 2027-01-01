@@ -1318,10 +1318,22 @@ components:
         schema:
           type: object
           additionalProperties: false
-          required: [name, version]
+          required: [name, version, columns]
           properties:
             name: {type: string}
             version: {type: integer, minimum: 1}
+            columns:
+              type: object
+              description: Tabloların sütunları, şemadaki sırayla. Satırı olmayan tabloya satır eklemek için gerekir.
+              additionalProperties:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [name, value_type]
+                  properties:
+                    name: {type: string}
+                    value_type: {$ref: '#/components/schemas/ValueType'}
         fields:
           type: object
           description: Anahtarlar şemadaki `fields[].name` değerleridir. Bulunamayan alan da döner.

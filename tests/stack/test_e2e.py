@@ -166,6 +166,67 @@ def test_browser_and_api_show_the_same_result(page: Page, client: Client, name: 
         assert measured == pytest.approx(evidence["bbox"], abs=0.002)
 
 
+def test_document_is_corrected_and_approved(page: Page, client: Client) -> None:
+    """T07 ve T08 ekrandan: düzeltme, yeniden denetim, başkasının araya girmesi, onay."""
+    sample = SAMPLES["12-sikisik-fatura-no-yok"]
+    choose(page, "e2e-onay.pdf", sample.content, MIME[sample.format])
+    expect(row(page, "e2e-onay.pdf")).to_contain_text("İnceleme bekliyor", timeout=READY)
+    document = open_document(page, "e2e-onay.pdf")
+    path, headers = f"/v1/documents/{document}/result", client.session(A)
+    before = client.call("GET", path, headers).json()
+    reasons, bar = page.locator(".reasons"), page.locator(".decide")
+    expect(reasons).to_contain_text("Zorunlu alan eksik.")
+
+    def fill(field: str, label: str, value: str) -> None:
+        page.locator(f'.panel [data-path="{field}"]').click()
+        page.get_by_label(f"{label}: doğru değer").fill(value)
+
+    def save() -> None:
+        bar.get_by_role("button", name="Kaydet ve denetle").click()
+
+    fill("invoice_number", "Fatura numarası", "ORN2026000000001")
+    fill("total", "Vergiler dahil toplam", "1,00")
+    expect(bar).to_contain_text("2 değişiklik kaydedilmedi.")
+    save()
+    expect(page.get_by_text("Revizyon 2")).to_be_visible()
+    expect(reasons).not_to_contain_text("Zorunlu alan eksik.")
+    expect(reasons).to_contain_text("genel toplamı vermiyor")
+
+    # Başka biri aynı belgeyi değiştirir; yazılan kaybolmaz, son hâli istenince gelir.
+    other = {
+        "action": "save",
+        "expected_revision": 2,
+        "changes": [{"path": "supplier_name", "value": "Araya Giren Ltd."}],
+    }
+    review = f"/v1/reviews/{document}"
+    assert client.call("PATCH", review, client.session(A, "admin"), other).status_code == 200
+    total = shown(before["fields"]["total"])
+    fill("total", "Vergiler dahil toplam", total)
+    save()
+    page.get_by_role("button", name="Son hâlini yükle").click()
+    expect(page.locator('.panel [data-path="supplier_name"]')).to_contain_text("Araya Giren Ltd.")
+    fill("total", "Vergiler dahil toplam", total)
+    save()
+    expect(page.get_by_text("Revizyon 4")).to_be_visible()
+    expect(reasons).not_to_contain_text("genel toplamı vermiyor")
+
+    page.get_by_text("Değişiklik geçmişi").click()
+    history = page.locator(".history li")
+    expect(history).to_have_count(4)
+    expect(history.first).to_contain_text("Siz")
+
+    bar.get_by_role("button", name="Onayla").click()
+    bar.get_by_role("button", name=re.compile("onayla", re.IGNORECASE)).click()
+    expect(page.get_by_text("Onaylandı:")).to_be_visible()
+    expect(bar).to_have_count(0)
+    after = client.call("GET", path, headers).json()
+    assert (after["status"], after["revision"], after["verified"]) == ("approved", 4, True)
+    assert after["fields"]["total"]["value"] == before["fields"]["total"]["value"]
+    assert after["fields"]["supplier_name"]["value"] == "Araya Giren Ltd."
+    page.get_by_role("link", name="← Belgeler").click()
+    expect(row(page, "e2e-onay.pdf")).to_contain_text("Onaylandı")
+
+
 def test_bad_files_are_explained(page: Page) -> None:
     """T04."""
     choose(page, "e2e-bozuk.pdf", b"%PDF-1.7\n%%EOF\n")

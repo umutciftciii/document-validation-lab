@@ -293,7 +293,11 @@ def test_result_shows_what_was_stored(client: Client, admin: Admin) -> None:
     assert all(x0 < x1 and y0 < y1 for x0, y0, x1, y1 in located)
     assert (body["job_id"], body["versions"]) == (str(job_row(admin, document)["id"]), VERSIONS)
     assert (body["status"], body["verified"], body["revision"]) == ("needs_review", False, 1)
-    assert body["schema"] == {"name": "invoice", "version": 1}
+    columns = {
+        table["name"]: [{"name": c["name"], "value_type": c["type"]} for c in table["columns"]]
+        for table in schema["tables"]
+    }
+    assert body["schema"] == {"name": "invoice", "version": 1, "columns": columns}
 
 
 def test_unsupported_type_has_no_fields(client: Client) -> None:

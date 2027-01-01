@@ -6,15 +6,16 @@ interface NoticeProps {
   kind: "error" | "info";
   children: ReactNode;
   onRetry?: () => void;
+  retryLabel?: string;
 }
 
-export function Notice({ kind, children, onRetry }: NoticeProps) {
+export function Notice({ kind, children, onRetry, retryLabel = tr.actions.retry }: NoticeProps) {
   return (
     <div className={`notice ${kind}`} role={kind === "error" ? "alert" : "status"}>
       <div>{children}</div>
       {onRetry && (
         <button type="button" onClick={onRetry}>
-          {tr.actions.retry}
+          {retryLabel}
         </button>
       )}
     </div>
