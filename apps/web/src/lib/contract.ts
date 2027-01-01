@@ -15,4 +15,5 @@ export type {
   ReasonCode,
   Role,
   Session,
+  TenantSettings,
 } from "@docflow/contracts";

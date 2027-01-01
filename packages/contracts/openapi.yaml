@@ -6,6 +6,7 @@ info:
     DocFlow AI'ın kendi API sözleşmesidir; Base64.ai API'si değildir.
 
     - `x-sprint`: ucun kodlanacağı sprint. Sözleşmede olması, ucun çalıştığı anlamına gelmez.
+    - `x-ready`: sprint'i bitmeden çalışan uç.
     - `x-scope`: API anahtarında gereken kapsam. `null` ise uç yalnızca oturumla kullanılır.
     - `x-roles`: oturumla erişebilen roller.
     - Başka tenant'a ait kayıt her zaman 404 döner.
@@ -35,6 +36,8 @@ tags:
     description: İnsan incelemesi
   - name: Webhooks
     description: Olay bildirimleri
+  - name: Tenant
+    description: Çalışma alanı ayarları
   - name: Admin
     description: Denetim kaydı ve kullanım
 
@@ -731,6 +734,50 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
 
+  /v1/tenant/settings:
+    get:
+      tags: [Tenant]
+      operationId: getTenantSettings
+      summary: Çalışma alanı ayarları
+      x-sprint: 3
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      responses:
+        '200':
+          description: Ayarlar
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TenantSettings'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [Tenant]
+      operationId: updateTenantSettings
+      summary: Çalışma alanı ayarlarını değiştir
+      description: Yalnızca sonra işlenecek belgeleri etkiler.
+      x-sprint: 3
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TenantSettings'}
+      responses:
+        '200':
+          description: Yeni ayarlar
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TenantSettings'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+
   /v1/audit-events:
     get:
       tags: [Admin]
@@ -970,6 +1017,20 @@ components:
         role: {$ref: '#/components/schemas/Role'}
         csrf_token: {type: string}
         expires_at: {type: string, format: date-time}
+    TenantSettings:
+      type: object
+      additionalProperties: false
+      required: [tax_ids]
+      properties:
+        tax_ids:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: |
+            Çalışma alanının kendi vergi numaraları. Alış faturasında satıcı olarak bunlardan biri
+            çıkarsa sonuç `OWN_TAX_ID_AS_SUPPLIER` nedeniyle işaretlenir. 10 haneli numara VKN,
+            11 haneli numara TCKN olarak denetlenir.
+          items: {type: string, pattern: '^[0-9A-Z]{5,20}$'}
     ApiKey:
       type: object
       required: [id, name, prefix, scopes, created_at, expires_at, revoked_at, last_used_at]
@@ -1186,6 +1247,7 @@ components:
         - LINE_ITEMS_MISMATCH
         - TAX_ID_INVALID
         - QR_MISMATCH
+        - OWN_TAX_ID_AS_SUPPLIER
         - UNSUPPORTED_DOCUMENT_TYPE
         - MOCK_EXTRACTOR
     ExtractedField:

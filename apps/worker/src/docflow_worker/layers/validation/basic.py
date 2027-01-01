@@ -7,7 +7,7 @@ içinde açıkça bildirilir.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import date
 
 from docflow_contracts.layers import ExtractionInvalid
@@ -23,9 +23,10 @@ from docflow_contracts.types import (
 )
 
 from docflow_worker.layers.validation import invoice
-from docflow_worker.layers.validation.rules import Rule
+from docflow_worker.layers.validation.rules import OwnRule, Rule, Verdict
 
 BY_TYPE: dict[str, dict[ReasonCode, Rule]] = {"invoice": invoice.RULES}
+OWN_BY_TYPE: dict[str, dict[ReasonCode, OwnRule]] = {"invoice": invoice.OWN_RULES}
 CHECKED = ("REQUIRED_FIELD_MISSING", "EVIDENCE_MISSING", "INVALID_FORMAT")
 
 
@@ -52,9 +53,11 @@ def has_format(value: str | int | bool, value_type: ValueType) -> bool:
 
 
 class BasicValidator:
-    version = "rules-1"
+    version = "rules-2"
 
-    def validate(self, extraction: Extraction, schema: DocumentSchema) -> ValidatedExtraction:
+    def validate(
+        self, extraction: Extraction, schema: DocumentSchema, own_ids: Collection[str] = ()
+    ) -> ValidatedExtraction:
         tables = {table.name: table for table in schema.tables}
         if unknown := extraction.tables.keys() - tables.keys():
             raise ExtractionInvalid(f"şemada olmayan tablo sayısı: {len(unknown)}")
@@ -62,10 +65,14 @@ class BasicValidator:
         reasons: list[ReasonCode] = ["REVIEW_REQUIRED_BY_POLICY"]
         fields = self._row(extraction.fields, schema.fields, schema.rules)
         checked = set(CHECKED)
-        for code, rule in BY_TYPE.get(schema.document_type, {}).items():
-            if code not in schema.rules:
-                continue
-            verdict = rule(extraction)
+        verdicts: dict[ReasonCode, Verdict] = {
+            code: rule(extraction)
+            for code, rule in BY_TYPE.get(schema.document_type, {}).items()
+            if code in schema.rules
+        }
+        for code, own_rule in OWN_BY_TYPE.get(schema.document_type, {}).items():
+            verdicts[code] = own_rule(extraction, own_ids)
+        for code, verdict in verdicts.items():
             if verdict.checked:
                 checked.add(code)
             if verdict.field in fields:

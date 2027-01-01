@@ -104,6 +104,13 @@ def load_schema(connection: Connection, job: Job) -> tuple[UUID, DocumentSchema]
     return row[0], DocumentSchema.model_validate(row[1])
 
 
+def load_own_ids(connection: Connection, job: Job) -> frozenset[str]:
+    """Çalışma alanının tanımladığı kendi vergi numaraları."""
+    with tenant_transaction(connection, job.tenant_id):
+        row = connection.execute("SELECT tax_ids FROM tenant").fetchone()
+    return frozenset(row[0] if row else ())
+
+
 def succeed(connection: Connection, job: Job, outcome: Outcome) -> None:
     """Sonucu, iş ve belge durumunu tek işlemde yazar."""
     with tenant_transaction(connection, job.tenant_id):

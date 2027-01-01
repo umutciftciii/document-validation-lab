@@ -44,6 +44,17 @@ export const tr = {
     emptyViewer: "Yüklenen belgeler burada görünür.",
     emptyFilter: "Bu durumda belge yok.",
   },
+  settings: {
+    title: "Ayarlar",
+    taxIds: "Kendi vergi numaralarınız",
+    taxIdsHint:
+      "Her satıra bir VKN veya TCKN yazın. Gelen faturada satıcı olarak bu numaralardan biri okunursa belge işaretlenir. Yalnızca sonra yüklenen belgeler etkilenir.",
+    invalid: "Numaralardan biri geçersiz. Haneleri kontrol edin; en çok 20 numara yazılabilir.",
+    save: "Kaydet",
+    saving: "Kaydediliyor…",
+    saved: "Ayarlar kaydedildi.",
+    readOnly: "Ayarları yalnızca yöneticiler değiştirebilir.",
+  },
   upload: {
     drop: "Belgeleri buraya bırakın",
     choose: "Dosya seç",
@@ -124,6 +135,7 @@ export const tr = {
     LINE_ITEMS_MISMATCH: "Kalemlerin toplamı ara toplamla uyuşmuyor.",
     TAX_ID_INVALID: "Vergi numarası geçersiz.",
     QR_MISMATCH: "Karekod ile belgedeki değer farklı.",
+    OWN_TAX_ID_AS_SUPPLIER: "Satıcı olarak sizin vergi numaranız okundu; alıcı ile satıcı karışmış olabilir.",
     UNSUPPORTED_DOCUMENT_TYPE: "Belge, Flow'un işlediği türde değil.",
     MOCK_EXTRACTOR: "Deneme çıkarıcısı kullanıldı; değerler gerçek bir okumaya dayanmaz.",
   } satisfies Record<ReasonCode, string>,

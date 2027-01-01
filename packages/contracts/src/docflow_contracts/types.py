@@ -20,6 +20,7 @@ type ReasonCode = Literal[
     "LINE_ITEMS_MISMATCH",
     "TAX_ID_INVALID",
     "QR_MISMATCH",
+    "OWN_TAX_ID_AS_SUPPLIER",
     "UNSUPPORTED_DOCUMENT_TYPE",
     "MOCK_EXTRACTOR",
 ]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 from docflow_contracts.types import Extraction
@@ -25,3 +25,4 @@ class Verdict:
 
 
 type Rule = Callable[[Extraction], Verdict]
+type OwnRule = Callable[[Extraction, Collection[str]], Verdict]

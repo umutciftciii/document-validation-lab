@@ -144,6 +144,27 @@ button.quiet {
   font-weight: 600;
 }
 
+.settings {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 560px;
+}
+.settings label {
+  font-weight: 600;
+}
+.settings p {
+  margin: 0;
+  color: var(--soft);
+}
+.settings textarea {
+  width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  color: inherit;
+  border: 1px solid #aab3bf;
+  border-radius: 6px;
+}
 .content {
   width: min(1120px, 100%);
   margin: 0 auto;
