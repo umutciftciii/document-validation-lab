@@ -103,6 +103,8 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
 
     jobs.enter_stage(connection, job, "classifying", CLASSIFY_SECONDS)
     known = layers.classifier.classify(text).document_type
+    if known == "other" and schema.document_type not in layers.classifier.types:
+        known = None  # Flow'un türü de "other" içindedir; ayırt edilemez
     document_type = known or schema.document_type
     codes = [code.text for page in text.pages for code in page.codes]
     if document_type == schema.document_type:

@@ -9,6 +9,7 @@ INVOICE_WORDS = ("fatura", "invoice")
 
 class MockClassifier:
     version = "mock-1"
+    types = frozenset({"invoice"})
 
     def classify(self, text: DocumentText) -> Classification:
         if text.is_empty:
