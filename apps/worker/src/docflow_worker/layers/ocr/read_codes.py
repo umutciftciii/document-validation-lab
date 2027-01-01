@@ -14,6 +14,7 @@ from typing import Any
 from docflow_worker.errors import DocumentError
 from docflow_worker.inspect_file import limit_resources, pdf_errors
 from docflow_worker.layers.ocr.read_file import OCR_MEMORY_BYTES, Box, pdf_image, photo, shrink
+from docflow_worker.sandbox import seal
 
 DPI = 300  # küçük basılmış karekod için okumadan yüksek
 CPU_SECONDS = 30
@@ -57,9 +58,12 @@ def read(content: bytes) -> list[list[Code]]:
 
 def main() -> None:
     import cv2
+    import pypdfium2.raw  # noqa: F401  kitaplıklar kapanmadan yüklenir
+    import zxingcpp  # noqa: F401
 
     limit_resources(OCR_MEMORY_BYTES, CPU_SECONDS)
     cv2.setNumThreads(1)  # yeni iş parçacığı yasak
+    seal()
     result: dict[str, object] = {}
     pages: object = None
     try:

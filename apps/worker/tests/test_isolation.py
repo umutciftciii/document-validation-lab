@@ -11,7 +11,7 @@ from tempfile import TemporaryFile
 from typing import Any
 
 import pytest
-from docflow_worker import isolation
+from docflow_worker import isolation, sandbox
 from docflow_worker.errors import DocumentError
 from docflow_worker.isolation import INSPECT, IsolatedProcessKilled, run_isolated
 from PIL import Image
@@ -278,3 +278,79 @@ def test_only_the_child_opens_documents() -> None:
     package = Path(isolation.__file__).parent
     users = {p.name for p in package.rglob("*.py") if "import pypdfium2" in p.read_text("utf-8")}
     assert users == {"inspect_file.py", "read_codes.py", "read_file.py"}
+
+
+SEALED = """
+import ctypes, errno, json, os, socket, subprocess, sys, threading
+from docflow_worker.sandbox import seal
+ready, done = threading.Event(), threading.Event()
+def attempt(action):
+    try:
+        action()
+    except OSError as error:
+        return errno.errorcode[error.errno]
+    return "izin verildi"
+def connect():
+    with socket.socket() as sock:
+        sock.connect(("127.0.0.1", 9))
+def trace():
+    if ctypes.CDLL(None, use_errno=True).ptrace(16, os.getppid(), 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "")
+actions = {
+    "dosya": lambda: open("/etc/hostname"),
+    "sir": lambda: open(f"/proc/{os.getppid()}/environ"),
+    "yazma": lambda: open("/tmp/yalitim", "w"),
+    "klasor": lambda: os.listdir("/"),
+    "ag": connect,
+    "program": lambda: os.execv(sys.executable, [sys.executable]),
+    "surec": os.fork,
+    "sinyal": lambda: os.kill(os.getppid(), 0),
+    "izleme": trace,
+}
+result = {}
+def other():
+    ready.wait()
+    result["is parcacigi"] = attempt(lambda: open("/etc/hostname"))
+thread = threading.Thread(target=other)
+thread.start()
+before = {name: attempt(actions[name]) for name in ("dosya", "sir", "sinyal")}
+seal()
+ready.set(); thread.join()
+result |= {name: attempt(action) for name, action in actions.items()}
+print(json.dumps({"before": before, "after": result}))
+"""
+
+
+def test_sealed_process_reaches_nothing() -> None:
+    result = isolated(b"x", script(SEALED))
+    # Karşılaştırma: kapanmadan önce üst sürecin ortam değişkenleri bile okunabiliyor.
+    assert set(result["before"].values()) == {"izin verildi"}
+    assert len(result["after"]) == 10
+    assert set(result["after"].values()) == {"EPERM"}
+
+
+@pytest.mark.parametrize(
+    "module", ["inspect_file", "layers.ocr.read_file", "layers.ocr.read_codes"]
+)
+def test_every_reader_is_sealed_before_the_document(module: str) -> None:
+    """Belge okunurken filtre açık olmalı: 2 = SECCOMP_MODE_FILTER."""
+    source = (
+        "import json, runpy, sys\n"
+        "status = open('/proc/self/status')\n"
+        "class Input:\n"
+        "    @property\n"
+        "    def buffer(self): return self\n"
+        "    def read(self):\n"
+        "        mode = next(x for x in status if x.startswith('Seccomp:')).split()[1]\n"
+        "        print(json.dumps({'mode': mode})); sys.stdout.flush(); sys.exit()\n"
+        "sys.stdin = Input()\n"
+        "sys.argv = ['x']\n"
+        f"runpy.run_module('docflow_worker.{module}', run_name='__main__')\n"
+    )
+    assert isolated(b"x", script(source)) == {"mode": "2"}
+
+
+def test_unknown_machine_does_not_open_documents(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("platform.machine", lambda: "riscv64")
+    with pytest.raises(RuntimeError, match="riscv64"):
+        sandbox.seal()

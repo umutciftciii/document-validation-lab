@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -294,3 +295,25 @@ def test_photo_is_turned_like_the_preview(orientation: int) -> None:
 def test_large_images_are_reduced_to_the_page_resolution() -> None:
     assert shrink(numpy.zeros((4680, 2340, 3), numpy.uint8), 200).shape == (2340, 1170, 3)
     assert shrink(numpy.zeros((100, 50, 3), numpy.uint8), 200).shape == (100, 50, 3)
+
+
+def test_onnx_runtime_reports_nothing() -> None:
+    """Kullanım bilgisi toplama kapalıyken kitaplık gönderici iş parçacığını hiç açmaz."""
+    source = (
+        "import json, os, sys\n"
+        "from docflow_worker.layers.ocr import read_file\n"
+        "class Ready(Exception): pass\n"
+        "def model(path):\n"
+        "    import onnxruntime\n"
+        "    raise Ready\n"
+        "read_file.Ocr = model\n"
+        "sys.argv = ['x', 'models', '200', '1']\n"
+        "try:\n"
+        "    read_file.main()\n"
+        "except Ready:\n"
+        "    threads = len(os.listdir('/proc/self/task'))\n"
+        "    print(json.dumps({'threads': threads}))\n"
+    )
+    with TemporaryFile() as file, TemporaryFile() as output:
+        result = run_isolated((sys.executable, "-I", "-c", source), file, output, 20)
+    assert result == {"threads": 1}
