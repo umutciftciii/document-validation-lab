@@ -31,7 +31,8 @@ key_id="$(field api_key.id <"$work/created")"
 printf 'X-API-Key: %s' "$(field secret <"$work/created")" >"$work/key"
 key=(--header "@$work/key")
 
-flow="$(call "${key[@]}" "$api/v1/flows" | field items.0.id)"
+flow="$(call "${key[@]}" "$api/v1/flows?limit=100" | python3 -c 'import json, sys
+print(next(f["id"] for f in json.load(sys.stdin)["items"] if f["status"] == "active"))')"
 document="$(call "${key[@]}" --header "Idempotency-Key: $(python3 -c 'import uuid; print(uuid.uuid4())')" \
   --form-string "flow_id=$flow" --form "file=@$file" "$api/v1/documents" | field document_id)"
 say "Yüklendi: $document"
