@@ -251,6 +251,28 @@ services:
       start_interval: 1s
     mem_limit: 256m
 
+  # Ölçer ve alarm üretir. 9100 portu yalnızca iç ağdadır; ölçümler dışarıya yayımlanmaz.
+  monitor:
+    <<: *hardened
+    image: docflow-worker
+    pull_policy: never
+    command: [python, -m, docflow_worker.monitor]
+    environment:
+      DOCFLOW_DISPATCHER_DATABASE_URL: postgresql://docflow_dispatcher:${DOCFLOW_DISPATCHER_PASSWORD:?}@postgres:5432/docflow
+      DOCFLOW_QUEUE_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/0
+      DOCFLOW_LOG_LEVEL: ${DOCFLOW_LOG_LEVEL:-INFO}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      worker: {condition: service_started} # imajı worker derler
+    healthcheck:
+      test: [CMD, python, -m, docflow_worker.monitor, --health]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 256m
+
   # İnternete çıkan tek servis. Nesne deposuna ve modele erişimi yoktur.
   webhooks:
     <<: *hardened

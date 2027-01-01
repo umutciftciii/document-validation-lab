@@ -256,7 +256,9 @@ def test_dispatcher_sees_only_queue_data(stack: Stack, documents: dict[UUID, UUI
         assert {A, B} <= {row[0] for row in rows}
         with connection.transaction():
             connection.execute("SELECT id FROM outbox_event FOR UPDATE SKIP LOCKED")
-        connection.execute("SELECT id, tenant_id, status, locked_until FROM processing_job")
+        connection.execute(
+            "SELECT id, tenant_id, status, locked_until, error_code FROM processing_job"
+        )
         connection.execute("SELECT id, tenant_id, next_retry_at FROM webhook_delivery")
         for statement in (
             b"SELECT * FROM document",
@@ -266,7 +268,8 @@ def test_dispatcher_sees_only_queue_data(stack: Stack, documents: dict[UUID, UUI
             b"UPDATE webhook_delivery SET status = 'dead'",
             b"SELECT value FROM extracted_field",
             b"SELECT secret_ciphertext FROM webhook_endpoint",
-            b"SELECT error_code FROM processing_job",
+            b"SELECT versions FROM processing_job",
+            b"SELECT request_id FROM processing_job",
             b"UPDATE processing_job SET status = 'failed'",
             b"SELECT name FROM tenant",
         ):
