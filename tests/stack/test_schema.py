@@ -29,6 +29,9 @@ GLOBAL_TABLES = {"tenant", "user_account"}
 ROWS = """
 INSERT INTO session (tenant_id, user_id, token_hash, expires_at)
   VALUES (%(tenant)s, %(user)s, decode(md5(random()::text), 'hex'), now() + interval '1 day');
+INSERT INTO invitation (tenant_id, email, role, token_hash, created_by, expires_at)
+  VALUES (%(tenant)s, 'a@davet.example', 'viewer', sha256(%(tenant)s::text::bytea), %(user)s,
+    now() + interval '1 day');
 INSERT INTO api_key (tenant_id, name, prefix, secret_hash, scopes)
   VALUES (%(tenant)s, 'test', %(tenant)s::text, '\\x00', '{documents:read}');
 INSERT INTO document (id, tenant_id, flow_id, filename, mime_type, byte_size, sha256,
@@ -133,7 +136,7 @@ def test_every_table_is_protected(admin: Connection) -> None:
         " WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
         " AND c.relname <> 'alembic_version'"
     ).fetchall()
-    assert len(rows) == 19
+    assert len(rows) == 20
     for name, enabled, forced, owner, has_tenant, has_policy in rows:
         assert enabled, name
         assert has_policy, name
@@ -354,7 +357,7 @@ def test_migration_and_seed_round_trip(stack: Stack, admin: Connection) -> None:
         with psycopg.connect(url, autocommit=True) as connection:
             migrate.run(url, "upgrade", "head")
             created = tables(connection)
-            assert len(created) == 19
+            assert len(created) == 20
             migrate.run(url, "downgrade", "base")
             assert tables(connection) == set()
             leftovers = connection.execute(

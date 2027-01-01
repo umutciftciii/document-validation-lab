@@ -15,8 +15,8 @@ from tests.ocr_benchmark.engines import TextLayer
 from tests.ocr_benchmark.score import score, was_read
 from tests.samples.layouts import Cell
 
+from .documents import FAULTY, SETS, ExamDocument, answers, cells, checked, turkish
 from .documents import ROOT as FILES
-from .documents import SETS, ExamDocument, answers, cells, checked, turkish
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = DocumentSchema.model_validate_json(
@@ -34,6 +34,17 @@ def test_set_is_complete(name: str) -> None:
         "foto": 8,
         "temiz": 3,
     }
+
+
+def test_images_hold_the_whole_document() -> None:
+    """Görüntü tek sayfadır; ikinci sayfaya taşan belgenin cevabı görüntüde bulunmaz."""
+    spilled = {
+        item["file"]
+        for name in SETS
+        for item in answers(name)
+        if not item["file"].endswith(".pdf") and item["pages"] > 1
+    }
+    assert spilled == FAULTY
 
 
 def test_changed_file_is_not_read(tmp_path: Path) -> None:

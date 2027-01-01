@@ -545,6 +545,7 @@ def make(page: Page, number: int, kind: type[Maker] = Maker) -> tuple[str, bytes
         "quality": quality,
         "layout": maker.skeleton,
         "pages": pages,
+        "own_tax_id": maker.invoice.buyer_tax_id,
         "fields": {key: as_json(cell) for key, cell in fields.items()},
         "tables": {"line_items": [{k: as_json(c) for k, c in row.items()} for row in rows]},
     }
