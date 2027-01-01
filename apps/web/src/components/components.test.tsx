@@ -16,6 +16,9 @@ import { LoginForm } from "./login-form";
 import { SessionProvider } from "./session";
 import { SettingsForm } from "./settings-form";
 
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
 type Answer = (init: RequestInit | undefined, url: string) => Response;
 const json = (body: unknown, status = 200, headers = {}) => Response.json(body, { status, headers });
 const error = (status: number, code: string, details = {}, headers = {}) =>
@@ -52,7 +55,7 @@ function record(id: string, update: Partial<DocumentRecord> = {}): DocumentRecor
     },
     created_at: "2026-12-31T10:00:00Z",
     updated_at: "2026-12-31T10:00:00Z",
-    expires_at: "2027-01-30T10:00:00Z",
+    expires_at: "2099-01-30T10:00:00Z",
     ...update,
   };
 }
@@ -61,6 +64,7 @@ let routes: Record<string, Answer>;
 let calls: { key: string; init: RequestInit | undefined }[];
 beforeEach(() => {
   calls = [];
+  push.mockReset();
   routes = {
     "GET /v1/auth/me": () => json(session),
     "GET /v1/flows": () => json({ items: [flow], next_cursor: null }),
@@ -443,7 +447,7 @@ test("yenileme, sonradan yüklenen eski belgeleri korur", () => {
 
 function showSettings(role: Session["role"] = "owner") {
   routes["GET /v1/auth/me"] = () => json({ ...session, role });
-  routes["GET /v1/tenant/settings"] = () => json({ tax_ids: ["1234567890"] });
+  routes["GET /v1/tenant/settings"] = () => json({ tax_ids: ["1234567890"], retention_days: 30 });
   render(
     <SessionProvider>
       <SettingsForm />
@@ -456,10 +460,16 @@ test("vergi numaraları sadeleştirilip kaydedilir", async () => {
   showSettings();
   const box = await screen.findByLabelText<HTMLTextAreaElement>(tr.settings.taxIds);
   await userEvent.type(box, "\n100 000 001 46\n1234567890\n");
+  const days = screen.getByLabelText(tr.settings.retention);
+  await userEvent.clear(days);
+  await userEvent.type(days, "90");
   await userEvent.click(screen.getByRole("button", { name: tr.settings.save }));
   await screen.findByText(tr.settings.saved);
   const sent = calls.find(({ key }) => key === "PUT /v1/tenant/settings")?.init;
-  expect(JSON.parse(String(sent?.body))).toEqual({ tax_ids: ["1234567890", "10000000146"] });
+  expect(JSON.parse(String(sent?.body))).toEqual({
+    tax_ids: ["1234567890", "10000000146"],
+    retention_days: 90,
+  });
   expect(new Headers(sent?.headers).get("X-CSRF-Token")).toBe("belirtec");
   expect(box.value).toBe("1234567890\n10000000146");
 });
@@ -478,7 +488,52 @@ test("yönetici olmayan ayarı değiştiremez", async () => {
   showSettings("reviewer");
   const box = await screen.findByLabelText<HTMLTextAreaElement>(tr.settings.taxIds);
   expect(box.readOnly).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>(tr.settings.retention).readOnly).toBe(true);
   expect(screen.queryByRole("button", { name: tr.settings.save })).toBeNull();
+});
+
+// --- Silme ---
+
+test("belge ancak onaydan sonra silinir ve listeye dönülür", async () => {
+  routes["DELETE /v1/documents/d1"] = () => new Response(null, { status: 202 });
+  showDocument();
+  await userEvent.click(await screen.findByRole("button", { name: tr.deletion.start }));
+  await userEvent.click(screen.getByRole("button", { name: tr.deletion.cancel }));
+  await userEvent.click(screen.getByRole("button", { name: tr.deletion.start }));
+  expect(calls.some(({ key }) => key.startsWith("DELETE"))).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: tr.deletion.confirm }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  const sent = calls.find(({ key }) => key === "DELETE /v1/documents/d1")?.init;
+  expect(new Headers(sent?.headers).get("X-CSRF-Token")).toBe("belirtec");
+});
+
+test("silinemeyen belgenin nedeni görünür, zaten silinmişse listeye dönülür", async () => {
+  routes["DELETE /v1/documents/d1"] = () => error(503, "SERVICE_UNAVAILABLE");
+  showDocument();
+  await userEvent.click(await screen.findByRole("button", { name: tr.deletion.start }));
+  await userEvent.click(screen.getByRole("button", { name: tr.deletion.confirm }));
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.error.SERVICE_UNAVAILABLE);
+  expect(push).not.toHaveBeenCalled();
+  routes["DELETE /v1/documents/d1"] = () => error(410, "DOCUMENT_GONE");
+  await userEvent.click(screen.getByRole("button", { name: tr.deletion.confirm }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+});
+
+test.each(["reviewer", "developer", "viewer"] as const)("%s belge silemez", async (role) => {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  showDocument();
+  await screen.findByRole("heading", { name: "d1.pdf" });
+  expect(screen.queryByRole("button", { name: tr.deletion.start })).toBeNull();
+});
+
+test.each([
+  [6, true],
+  [8, false],
+])("saklama süresinin bitmesine %i gün kala uyarı: %s", async (days, warned) => {
+  const expires_at = new Date(Date.now() + days * 86_400_000).toISOString();
+  showDocument(example, { expires_at });
+  await screen.findByRole("heading", { name: "d1.pdf" });
+  expect(screen.queryByText(/Saklama süresi doluyor/) !== null).toBe(warned);
 });
 
 // --- Flow ayarları ---
