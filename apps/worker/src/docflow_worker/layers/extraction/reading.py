@@ -293,11 +293,31 @@ class Reading:
             printed = any(country in line for country in countries for line in self._folded)
             if (printed or CURRENCIES.get(mark, mark.upper()) == code) and self._clear(token):
                 return self.value(code, [token])
+        return self._only_currency()
+
+    def _only_currency(self) -> FieldValue | None:
+        """Model simgeyi yanlış adlandırabilir (N$ → NZD); tutarların yanında tek simge varsa odur.
+
+        Birden çok ülkenin kullandığı simge ve belirsiz € tek başına yetmez.
+        """
+        found: dict[str, list[Token]] = {}
+        unclear = 0
+        for line in self.lines:
+            for index, token in enumerate(line):
+                near = line[max(index - 1, 0) : index + 2]
+                if not any(re.search(r"\d[.,]\d\d(?!\d)", other.text) for other in near):
+                    continue
+                mark = re.sub(r"[\d.,'()\-%:;]", "", token.text).lower()
+                if not self._clear(token):
+                    unclear += 1
+                elif mark in CURRENCIES and mark not in SHARED:
+                    found.setdefault(CURRENCIES[mark], []).append(token)
+        if len(found) != 1:
+            return None
+        [(code, tokens)] = found.items()
         # Aynı ₺ bir tutarda € okunmuş olabilir; öbür tutarların çoğunda ₺ varsa belge liradır.
-        marks = Counter(c for line in self.lines for t in line for c in t.text if c in "₺€")
-        if code == "EUR" and marks["₺"] >= 3 * marks["€"] > 0:
-            return self.find_currency("TRY")
-        return None
+        # Tek tük simge ise okuma hatası olabilir.
+        return self.value(code, tokens[:1]) if len(tokens) >= 3 * max(unclear, 1) else None
 
     def _clear(self, token: Token) -> bool:
         """OCR'ın harf listesinde ₺ yoktur, onu € okuyabilir; Türkçe taramadaki € belirsizdir."""
