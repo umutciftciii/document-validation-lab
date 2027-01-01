@@ -38,8 +38,9 @@ from .documents import (
     foreign,
     turkish,
 )
+from .documents import SETS as TURKISH_SETS
 
-SETS = ("turkce", "yabanci")
+SETS = (*TURKISH_SETS, "yabanci")
 
 
 def load_schema() -> DocumentSchema:
@@ -47,7 +48,7 @@ def load_schema() -> DocumentSchema:
 
 
 def documents(name: str, folder: Path) -> Iterator[ExamDocument]:
-    return turkish() if name == "turkce" else foreign(folder)
+    return foreign(folder) if name == "yabanci" else turkish(name)
 
 
 def download(folder: Path) -> None:
@@ -139,7 +140,7 @@ def evaluate(name: str, folder: Path, output: Path) -> dict[str, dict[str, Any]]
 
 
 def report(results: dict[str, dict[str, dict[str, Any]]]) -> str:
-    lines = ["# Sprint 2 sınavı", ""]
+    lines = ["# Sınav sonucu", ""]
     fields, cells = HEADER + AMOUNTS, tuple(f"line_items.{name}" for name in LINES)
     for name, items in results.items():
         every = list(items.values())

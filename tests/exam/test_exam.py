@@ -15,18 +15,20 @@ from tests.ocr_benchmark.engines import TextLayer
 from tests.ocr_benchmark.score import score, was_read
 from tests.samples.layouts import Cell
 
-from .documents import FOLDER, ExamDocument, answers, cells, checked, turkish
+from .documents import ROOT as FILES
+from .documents import SETS, ExamDocument, answers, cells, checked, turkish
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = DocumentSchema.model_validate_json(
     (ROOT / "packages/contracts/schemas/invoice.v1.json").read_text(encoding="utf-8")
 )
-DOCUMENTS = list(turkish()) if FOLDER.exists() else []
+DOCUMENTS = [d for name in SETS if (FILES / name).exists() for d in turkish(name)]
 needs_files = pytest.mark.skipif(not DOCUMENTS, reason="sınav belgeleri bu makinede yok")
 
 
-def test_set_is_complete() -> None:
-    assert Counter(item["quality"] for item in answers()) == {
+@pytest.mark.parametrize("name", SETS)
+def test_set_is_complete(name: str) -> None:
+    assert Counter(item["quality"] for item in answers(name)) == {
         None: 20,
         "tarama": 9,
         "foto": 8,
@@ -54,8 +56,9 @@ def test_answers_are_printed_where_they_say() -> None:
         assert missing == [], document.name
 
 
-def test_amounts_add_up() -> None:
-    for item in answers():
+@pytest.mark.parametrize("name", SETS)
+def test_amounts_add_up(name: str) -> None:
+    for item in answers(name):
         fields = cells(item["fields"])
         rows = [cells(row) for row in item["tables"]["line_items"]]
         value = {name: Decimal(cell.value or 0) for name, cell in fields.items() if amount(cell)}
