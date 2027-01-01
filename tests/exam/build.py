@@ -128,28 +128,38 @@ LABELS: dict[str, tuple[str, ...]] = {
     "index": ("#", "Sıra", "S.No"),
     "code": ("Stok Kodu", "Ürün Kodu", "Kod"),
 }
+MARKS = {"TRY": ("TL", "₺", "TRY"), "USD": ("USD", "$"), "EUR": ("EUR", "€"), "GBP": ("GBP", "£")}
 SKELETONS = ("klasor", "yanserit", "antet", "kart", "matbu", "mektup")
 
 
 class Maker:
-    """Bir belgenin rastgele seçimleri ve HTML'i."""
+    """Bir belgenin rastgele seçimleri ve HTML'i. İkinci set sözcükleri ve iskeleti değiştirir."""
+
+    seed = SEED
+    vocabulary = LABELS
+    skeletons: tuple[str, ...] = SKELETONS
+    suppliers: tuple[str, ...] = SUPPLIERS
+    buyers: tuple[str, ...] = BUYERS
+    items: tuple[str, ...] = ITEMS
+    units: tuple[str, ...] = ("", " Adet", " AD", " Br")
+    unit_word = ""
+    page_rows = (10, 15)
 
     def __init__(self, number: int, scenario: Scenario) -> None:
-        self.rng = rng = Random(f"{SEED}/{number}")  # noqa: S311
-        self.skeleton = SKELETONS[number % len(SKELETONS)]
-        self.labels = {name: rng.choice(options) for name, options in LABELS.items()}
+        self.rng = rng = Random(f"{self.seed}/{number}")  # noqa: S311
+        self.skeleton = self.skeletons[number % len(self.skeletons)]
+        self.labels = {name: rng.choice(options) for name, options in self.vocabulary.items()}
         if rng.random() < 0.3:
             self.labels = {k: v.replace("i", "İ").upper() for k, v in self.labels.items()}
         self.invoice = self._invoice(scenario)
         self.separators = rng.choice((".,", ".,", ".,", " ,", ",.", "_,"))
         self.date_style = rng.choice(("dot", "slash", "dash", "iso", "words", "short"))
         currency = self.invoice.currency
-        marks = {"TRY": ("TL", "₺", "TRY"), "USD": ("USD", "$"), "EUR": ("EUR", "€")}[currency]
-        self.mark = rng.choice(marks)
+        self.mark = rng.choice(MARKS[currency])
         self.mark_side = rng.choice(("after", "after", "none", "before"))
         self.colon = rng.choice((":", "", " :"))
         self.columns = self._columns(scenario)
-        self.unit = rng.choice(("", " Adet", " AD", " Br"))
+        self.unit = rng.choice(self.units)
         self.percent_first = rng.random() < 0.6
 
     def _invoice(self, scenario: Scenario) -> Invoice:
@@ -160,10 +170,12 @@ class Maker:
         numbers = (f"{prefix}2026{serial:09d}", f"{prefix[0]}-{serial:06d}", f"2026/{serial}")
         return replace(
             invoice,
-            supplier_name=rng.choice(SUPPLIERS),
-            buyer_name=rng.choice(BUYERS),
+            supplier_name=rng.choice(self.suppliers),
+            buyer_name=rng.choice(self.buyers),
             number=None if invoice.number is None else rng.choice(numbers),
-            lines=tuple(replace(line, description=rng.choice(ITEMS)) for line in invoice.lines),
+            lines=tuple(
+                replace(line, description=rng.choice(self.items)) for line in invoice.lines
+            ),
         )
 
     def _columns(self, scenario: Scenario) -> list[str]:
@@ -281,6 +293,7 @@ class Maker:
                 "code": f"{'KLMNP'[index % 5]}{1000 + 37 * index}",
                 "description": self.cell(key + "description", line.description),
                 "quantity": self.cell(key + "quantity", self.quantity(line.quantity)) + self.unit,
+                "unit": self.unit_word,
                 "unit_price": self.money(key + "unit_price", line.unit_price),
                 "line_discount": self.money(None, line.discount),
                 "rate": f"%{line.vat_rate}" if self.percent_first else f"{line.vat_rate}",
@@ -324,23 +337,13 @@ class Maker:
         )
 
     def html(self) -> str:
-        count, first, other = len(self.invoice.lines), 10, 15
+        count, (first, other) = len(self.invoice.lines), self.page_rows
         parts = [(0, count)] if count <= first else [(0, first)]
         while parts[-1][1] < count:
             parts.append((parts[-1][1], min(count, parts[-1][1] + other)))
         title = f"<h1>{escape(self.labels['title'])}</h1>"
         supplier, buyer, meta = self.supplier(), self.buyer(), self.meta()
-        top = {
-            "klasor": f'<div class="two">{supplier}<div>{title}{meta}</div></div>{buyer}',
-            "yanserit": f"{title}{supplier}",
-            "antet": f'<div class="center">{supplier}{title}</div>'
-            f'<div class="two">{buyer}{meta}</div>',
-            "kart": f'{title}<div class="cards">{meta}</div><div class="two">{buyer}'
-            f"{supplier}</div>",
-            "matbu": f'<div class="two">{title}{supplier}</div>'
-            f'<div class="two">{meta}{buyer}</div>',
-            "mektup": f"{meta}{buyer}{title}",
-        }[self.skeleton]
+        top = self.top(title, supplier, buyer, meta)
         pages = []
         for index, (start, end) in enumerate(parts):
             last = index == len(parts) - 1
@@ -357,6 +360,19 @@ class Maker:
                 body = f'<aside>{side}</aside><main class="body">{body}</main>'
             pages.append(f'<div class="page {self.skeleton}">{body}<footer>{FOOTER}</footer></div>')
         return f"<html><style>{self.css()}</style><body>{''.join(pages)}</body></html>"
+
+    def top(self, title: str, supplier: str, buyer: str, meta: str) -> str:
+        return {
+            "klasor": f'<div class="two">{supplier}<div>{title}{meta}</div></div>{buyer}',
+            "yanserit": f"{title}{supplier}",
+            "antet": f'<div class="center">{supplier}{title}</div>'
+            f'<div class="two">{buyer}{meta}</div>',
+            "kart": f'{title}<div class="cards">{meta}</div><div class="two">{buyer}'
+            f"{supplier}</div>",
+            "matbu": f'<div class="two">{title}{supplier}</div>'
+            f'<div class="two">{meta}{buyer}</div>',
+            "mektup": f"{meta}{buyer}{title}",
+        }[self.skeleton]
 
     def css(self) -> str:
         rng = self.rng
@@ -489,13 +505,13 @@ def answers(maker: Maker, boxes: dict[str, Any]) -> tuple[dict[str, Cell], list[
     return fields, rows
 
 
-def make(page: Page, number: int) -> tuple[str, bytes, dict[str, Any]]:
+def make(page: Page, number: int, kind: type[Maker] = Maker) -> tuple[str, bytes, dict[str, Any]]:
     scenario = SCENARIOS[(number * 7) % len(SCENARIOS)]
     file_format, quality = KINDS[(number * 13) % len(KINDS)]
     if scenario.name == "cok-sayfali":
         file_format = "pdf"
         quality = quality and "tarama"
-    maker = Maker(number, scenario)
+    maker = kind(number, scenario)
     page.set_content(maker.html())
     page.evaluate("document.fonts.ready")
     page.evaluate(FIT)
@@ -535,8 +551,7 @@ def make(page: Page, number: int) -> tuple[str, bytes, dict[str, Any]]:
     return name, content, answer
 
 
-def main() -> None:
-    target = Path(sys.argv[1])
+def build(target: Path, kind: type[Maker], answers_file: str) -> None:
     target.mkdir(parents=True, exist_ok=True)
     documents = []
     with sync_playwright() as playwright:
@@ -544,14 +559,18 @@ def main() -> None:
         page = browser.new_page(viewport={"width": 794, "height": 1123})
         page.emulate_media(media="print")
         for number in range(1, len(KINDS) + 1):
-            name, content, answer = make(page, number)
+            name, content, answer = make(page, number, kind)
             (target / name).write_bytes(content)
             documents.append(answer)
         browser.close()
-    (target / ANSWERS).write_text(dump({"documents": documents}), encoding="utf-8")
+    (target / answers_file).write_text(dump({"documents": documents}), encoding="utf-8")
     print(
         f"{len(documents)} belge, {json.dumps([d['file'] for d in documents], ensure_ascii=False)}"
     )
+
+
+def main() -> None:
+    build(Path(sys.argv[1]), Maker, ANSWERS)
 
 
 if __name__ == "__main__":
