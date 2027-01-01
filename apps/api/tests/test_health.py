@@ -4,17 +4,18 @@ import logging
 
 import pytest
 from docflow_api import main
-from docflow_core.settings import Settings
+from docflow_core.settings import ApiSettings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-SETTINGS = Settings(
+SETTINGS = ApiSettings(
     database_url=SecretStr("postgresql://app:gizli@127.0.0.1:1/x"),
     queue_url=SecretStr("redis://:gizli@127.0.0.1:1/0"),
     s3_endpoint_url="http://127.0.0.1:1",
     s3_access_key=SecretStr("a"),
     s3_secret_key=SecretStr("b"),
     s3_bucket="x",
+    webhook_key=SecretStr("k" * 32),
 )
 CHECKS = {
     "postgres": "check_postgres",
@@ -24,7 +25,7 @@ CHECKS = {
 
 
 def client_with_down(monkeypatch: pytest.MonkeyPatch, down: set[str]) -> TestClient:
-    def fail(settings: Settings) -> None:
+    def fail(settings: ApiSettings) -> None:
         raise ConnectionError(settings.database_url.get_secret_value())
 
     for name, function in CHECKS.items():
