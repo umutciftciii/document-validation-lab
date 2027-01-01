@@ -269,6 +269,130 @@ No  Açıklama                 Miktar   Birim Fiyat     İndirim         Tutar
     assert evidence.excerpt == "Alçı levha 12 mm 120x250"
 
 
+CELLS = {
+    "orta": """
+Ürün                          Miktar    Fiyat      Tutar
+Uzun ömürlü
+ahşap dolap                        2    100,00     200,00
+iki kapaklı
+
+Kalem                              3     10,00      30,00
+
+Metal kutu
+küçük boy                          4      5,00      20,00
+mavi
+""",
+    "üst": """
+Ürün                          Miktar    Fiyat      Tutar
+Uzun ömürlü                        2    100,00     200,00
+ahşap dolap
+iki kapaklı
+Kalem                              3     10,00      30,00
+Metal kutu                         4      5,00      20,00
+küçük boy
+mavi
+""",
+    "alt": """
+Ürün                          Miktar    Fiyat      Tutar
+Uzun ömürlü
+ahşap dolap
+iki kapaklı                        2    100,00     200,00
+Kalem                              3     10,00      30,00
+Metal kutu
+küçük boy
+mavi                               4      5,00      20,00
+""",
+}
+
+
+@pytest.mark.parametrize("drawing", CELLS.values(), ids=CELLS)
+def test_wrapped_text_stays_in_its_own_row(drawing: str) -> None:
+    """Model metni kesmiş, komşu satıra kaydırmış ve bir devamı ayrı kalem saymıştır."""
+    drawing = f"{drawing.rstrip()}\nToplam                                            250,00"
+    rows = [
+        ("Uzun ömürlü ahşap dolap", "2", "100,00", "200,00"),
+        ("iki kapaklı", None, None, None),
+        ("Kalem", "3", "10,00", "30,00"),
+        ("küçük boy mavi", "4", "5,00", "20,00"),
+    ]
+    names = ("description", "quantity", "unit_price", "line_total")
+    answer = {"line_items": [dict(zip(names, row, strict=True)) for row in rows]}
+    found = assemble(answer, read(drawing), SCHEMA).tables["line_items"]
+    assert [(row["description"].value, row["line_total"].value) for row in found] == [
+        ("Uzun ömürlü ahşap dolap iki kapaklı", "200.00"),
+        ("Kalem", "30.00"),
+        ("Metal kutu küçük boy mavi", "20.00"),
+    ]
+    evidence = found[0]["description"].evidence
+    assert evidence
+    assert evidence.excerpt == "Uzun ömürlü ahşap dolap iki kapaklı"
+
+
+def test_wrapped_text_on_a_skewed_page() -> None:
+    """Eğik fotoğrafta metin ile tutarı aynı yükseklikte değildir; eğiklik düşülür."""
+    page = page_of(CELLS["orta"])
+    lean = [
+        word.model_copy(
+            update={
+                "bbox": (
+                    word.bbox[0],
+                    word.bbox[1] + 0.02 * word.bbox[0],
+                    word.bbox[2],
+                    word.bbox[3] + 0.02 * word.bbox[0],
+                )
+            }
+        )
+        for word in page.words
+    ]
+    rows = [
+        {"description": "ahşap dolap", "quantity": "2", "unit_price": "100", "line_total": "200"},
+        {"description": "Kalem", "quantity": "3", "unit_price": "10", "line_total": "30"},
+        {"description": "küçük boy", "quantity": "4", "unit_price": "5", "line_total": "20"},
+    ]
+    text = DocumentText(pages=[page.model_copy(update={"words": lean})])
+    found = assemble({"line_items": rows}, text, SCHEMA).tables["line_items"]
+    assert [row["description"].value for row in found] == [
+        "Uzun ömürlü ahşap dolap iki kapaklı",
+        "Kalem",
+        "Metal kutu küçük boy mavi",
+    ]
+
+
+def test_narrow_column_next_to_the_text_is_not_part_of_it() -> None:
+    drawing = """
+Ürün              Kod   Miktar    Fiyat      Tutar
+Ahşap dolap büyük KD-01      2    100,00     200,00
+Kalem             KD-02      3     10,00      30,00
+Metal kutu        KD-03      4      5,00      20,00
+"""
+    rows = [
+        ("Ahşap dolap büyük KD-01", "2", "100,00", "200,00"),
+        ("Kalem", "3", "10,00", "30,00"),
+        ("Metal kutu", "4", "5,00", "20,00"),
+    ]
+    names = ("description", "quantity", "unit_price", "line_total")
+    answer = {"line_items": [dict(zip(names, row, strict=True)) for row in rows]}
+    found = assemble(answer, read(drawing), SCHEMA).tables["line_items"]
+    assert [row["description"].value for row in found] == [
+        "Ahşap dolap büyük",
+        "Kalem",
+        "Metal kutu",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("printed", "value"),
+    [("2,25Adet", "2.25"), ("40M", "40"), ("3Kutu", "3"), ("TRY1.250,00", "1250.00")],
+)
+def test_number_with_a_glued_unit(printed: str, value: str) -> None:
+    assert [str(n.value) for n in Reading(read(printed)).numbers] == [value]
+
+
+@pytest.mark.parametrize("printed", ["DN50", "A4", "27x0,90", "B-2013"])
+def test_code_is_not_a_number(printed: str) -> None:
+    assert Reading(read(printed)).numbers == []
+
+
 def test_row_that_is_not_in_the_document_is_dropped() -> None:
     extra = {"description": "Hayalî ürün", "quantity": "9", "unit_price": "9", "line_total": "81"}
     found = extract({"line_items": [*ANSWER["line_items"], extra]}).tables["line_items"]
