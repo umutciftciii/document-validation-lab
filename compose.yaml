@@ -106,6 +106,9 @@ services:
       - -volume.max=0
       - -master.volumeSizeLimitMB=256
       - -master.telemetry=false
+      # Silinen dosya ancak birim sıkıştırılınca diskten kalkar: saatte bir, çok az atık varken de.
+      - -master.garbageThreshold=0.0001
+      - -master.vacuumIntervalSeconds=3600
       # Tek düğümde taşınacak bağlantı yok; varsayılan 10 saniye kapanışı uzatır.
       - -volume.preStopSeconds=1
     volumes: ["seaweedfs-data:/data"]
