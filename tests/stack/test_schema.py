@@ -52,6 +52,12 @@ INSERT INTO idempotency_record (tenant_id, endpoint, key, request_hash, expires_
   VALUES (%(tenant)s, 'documents', 'k', '\\x00', now());
 INSERT INTO audit_event (tenant_id, actor_type, action, object_type)
   VALUES (%(tenant)s, 'system', 'test', 'document');
+INSERT INTO webhook_endpoint (id, tenant_id, url, secret_ciphertext, subscribed_events)
+  VALUES (%(id)s, %(tenant)s, 'https://a.invalid', '\\x00', '{document.failed}');
+INSERT INTO webhook_event (id, tenant_id, document_id, job_id, type)
+  VALUES (%(id)s, %(tenant)s, %(id)s, %(id)s, 'document.failed');
+INSERT INTO webhook_delivery (tenant_id, endpoint_id, event_id, attempt, status)
+  VALUES (%(tenant)s, %(id)s, %(id)s, 1, 'dead');
 INSERT INTO usage_event (tenant_id, document_id, pages) VALUES (%(tenant)s, %(id)s, 1);
 """
 
@@ -127,7 +133,7 @@ def test_every_table_is_protected(admin: Connection) -> None:
         " WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
         " AND c.relname <> 'alembic_version'"
     ).fetchall()
-    assert len(rows) == 16
+    assert len(rows) == 19
     for name, enabled, forced, owner, has_tenant, has_policy in rows:
         assert enabled, name
         assert has_policy, name
@@ -223,6 +229,8 @@ def test_cross_tenant_foreign_key_is_rejected(
         "UPDATE extracted_field SET value = '1'",
         "UPDATE extraction SET revision = 2",
         "UPDATE review_change SET new_value = '1'",
+        "UPDATE webhook_endpoint SET url = 'https://b.invalid'",
+        "UPDATE webhook_event SET type = 'document.failed'",
         "UPDATE document_schema SET definition = '{}'",
         "UPDATE document SET tenant_id = tenant_id",
         "UPDATE audit_event SET action = 'x'",
@@ -252,6 +260,7 @@ def test_dispatcher_sees_only_queue_data(stack: Stack, documents: dict[UUID, UUI
         for statement in (
             b"SELECT * FROM document",
             b"SELECT value FROM extracted_field",
+            b"SELECT secret_ciphertext FROM webhook_endpoint",
             b"SELECT error_code FROM processing_job",
             b"UPDATE processing_job SET status = 'failed'",
             b"DELETE FROM outbox_event",
@@ -337,7 +346,7 @@ def test_migration_and_seed_round_trip(stack: Stack, admin: Connection) -> None:
         with psycopg.connect(url, autocommit=True) as connection:
             migrate.run(url, "upgrade", "head")
             created = tables(connection)
-            assert len(created) == 16
+            assert len(created) == 19
             migrate.run(url, "downgrade", "base")
             assert tables(connection) == set()
             leftovers = connection.execute(
