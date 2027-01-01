@@ -354,3 +354,25 @@ def test_unknown_machine_does_not_open_documents(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr("platform.machine", lambda: "riscv64")
     with pytest.raises(RuntimeError, match="riscv64"):
         sandbox.seal()
+
+
+def test_payload_hidden_in_the_file_does_not_reach_the_preview() -> None:
+    """Tarayıcıya giden tek görüntü budur; yüklenen dosyanın kendisi verilmez."""
+    payload = b"<script>zararli</script>"
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer, pagesize=(200, 200))
+    canvas.setTitle(payload.decode())
+    canvas.showPage()
+    canvas.save()
+    for content in (
+        picture("PNG") + payload,
+        picture("JPEG") + payload,
+        encoded(Image.new("RGB", (40, 20)), "JPEG", comment=payload),
+        buffer.getvalue() + payload,
+    ):
+        assert payload in content
+        with TemporaryFile() as file, TemporaryFile() as output:
+            file.write(content)
+            assert len(run_isolated(INSPECT, file, output, 20)["pages"]) == 1
+            output.seek(0)
+            assert payload not in output.read()

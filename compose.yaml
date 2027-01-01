@@ -4,7 +4,8 @@ name: docflow
 x-hardened: &hardened
   init: true
   read_only: true
-  tmpfs: [/tmp]
+  # Bellekte tutulur; yüklenen dosyalar belleği tüketemesin.
+  tmpfs: ["/tmp:size=512m"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
@@ -72,7 +73,7 @@ services:
     restart: on-failure:5
 
   valkey:
-    image: valkey/valkey:9.1.5-alpine@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     environment:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?}
     # Kuyruk verisi bellek dolunca silinmesin; diske en geç bir saniyede yazılsın.
@@ -161,6 +162,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    mem_limit: 1g
 
   worker:
     <<: *hardened
@@ -329,6 +331,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    mem_limit: 1g
 
 # İnternete yalnızca `webhooks` çıkar.
 networks:
