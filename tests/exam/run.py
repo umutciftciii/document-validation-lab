@@ -23,6 +23,8 @@ from typing import Any
 
 from docflow_contracts.layers import LayerUnavailable, SourceFile
 from docflow_contracts.types import DocumentSchema, DocumentText, Extraction, FieldValue, Page
+from docflow_validation.basic import BasicValidator
+from docflow_worker.layers.classification.local import LocalClassifier
 from docflow_worker.layers.extraction.local import LocalExtractor
 from docflow_worker.layers.ocr.local import LocalOcr
 
@@ -84,6 +86,7 @@ def answer(options: argparse.Namespace) -> None:
     ocr = LocalOcr(options.ocr_models.resolve(), 200)
     wait_for(options.model_url)
     extractor = LocalExtractor(options.model_url)
+    classifier = LocalClassifier(options.model_url)
     if options.set == "yabanci":
         download(options.folder)
     index, count = map(int, options.shard.split("/"))
@@ -103,6 +106,7 @@ def answer(options: argparse.Namespace) -> None:
                 source = SourceFile(file, document.mime_type, digest, document.pages)
                 text = ocr.read(source)
             result |= {"text": text.model_dump(), "ocr_seconds": time.perf_counter() - started}
+            result["document_type"] = classifier.classify(text).document_type
             extraction = extractor.extract(text, schema)
         except LayerUnavailable:
             raise  # model servisi kapalıysa ölçüm durur; bu belgenin sonucu değildir
@@ -135,8 +139,20 @@ def evaluate(name: str, folder: Path, output: Path) -> dict[str, dict[str, Any]]
             "pages": document.pages,
             "seconds": data["seconds"],
             "error": data["error"],
+            "document_type": data.get("document_type"),
+            "warnings": warnings(document, text, found, schema),
         }
     return results
+
+
+def warnings(
+    document: ExamDocument, text: DocumentText | None, found: Extraction, schema: DocumentSchema
+) -> list[str]:
+    """Ürünün doğrulama kurallarının, inceleyen kişiye göstereceği nedenler."""
+    codes = [code.text for page in text.pages for code in page.codes] if text else []
+    own = [document.own_tax_id] if document.own_tax_id else []
+    result = BasicValidator().validate(found, schema, own, codes)
+    return [reason for reason in result.reasons if reason != "REVIEW_REQUIRED_BY_POLICY"]
 
 
 def report(results: dict[str, dict[str, dict[str, Any]]]) -> str:
@@ -161,7 +177,31 @@ def report(results: dict[str, dict[str, dict[str, Any]]]) -> str:
                 if (counts := tally(every, (field,)))
             ],
         )
+        lines += ["", *caught(every)]
     return "\n".join(lines)
+
+
+def caught(every: list[dict[str, Any]]) -> list[str]:
+    """Hatalı belge uyarı taşıyor mu? Uyarısız hata, inceleyen kişinin gözünden kaçabilir."""
+    rows = [
+        [
+            name,
+            str(len(chosen)),
+            str(sum(bool(d["warnings"]) for d in chosen)),
+            str(sum(not d["warnings"] for d in chosen)),
+        ]
+        for name, chosen in (
+            ("Bütünüyle doğru", [d for d in every if d["exact"]]),
+            ("Hatalı veya eksik", [d for d in every if not d["exact"]]),
+        )
+    ]
+    reasons = Counter(reason for d in every for reason in d["warnings"])
+    types = Counter(str(d["document_type"]) for d in every)
+    return [
+        *table(["Belge", "Sayı", "Uyarılı", "Uyarısız"], rows),
+        *table(["Uyarı", "Belge"], [[k, str(n)] for k, n in reasons.most_common()]),
+        *table(["Tanınan tür", "Belge"], [[k, str(n)] for k, n in types.most_common()]),
+    ]
 
 
 def summary(

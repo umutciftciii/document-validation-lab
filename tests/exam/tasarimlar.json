@@ -1,0 +1,138 @@
+{
+  "000": {
+    "url": "https://raw.githubusercontent.com/AaroYazilim/XSLTDuzenleyici/9c8d8fd12010d5a3744635c7da4a093c65c3dc43/default/arsiv_default.xslt",
+    "sha256": "71dd58fb6a4f2463632a8c046d90416cd9373f73061f77a875cc4c7bf308c71b"
+  },
+  "001": {
+    "url": "https://raw.githubusercontent.com/AaroYazilim/XSLTDuzenleyici/9c8d8fd12010d5a3744635c7da4a093c65c3dc43/default/fatura_default.xslt",
+    "sha256": "363227ffe1774b0a94891a645610195c270059324369fa51d4c01f9b93ca8099"
+  },
+  "003": {
+    "url": "https://raw.githubusercontent.com/AlpcanKose/EFaturaGoruntuleyici/22db11d746b6b3de816727c26c7279e4167037da/EFaturaGoruntuleyici/bin/Debug/default.xslt",
+    "sha256": "76af9ace4688d9856bf917b6cc66859e4d6034e1e6fff54b80fb31ab6d1a36d0"
+  },
+  "006": {
+    "url": "https://raw.githubusercontent.com/HakanUcaar/EFatura/ed33c1732d45523432055513920722b43c9a85e8/UBLTr21.XmlGenerator/UBLTr21.DeSerializeSample/bin/Debug/general.xslt",
+    "sha256": "72021949b50a1e957697f3aa64f7e775e2222eeb905f882405c74249544b9369"
+  },
+  "007": {
+    "url": "https://raw.githubusercontent.com/MehmetCanak/e-fatura-entegrasyon/56035ecdc29f796848ec42716cb29774c2601965/Documentation/UBL-TR1.2.1_Paketi/UBLTR_1.2.1_Paketi/xml/general.xslt",
+    "sha256": "e198da7f526ae976312c64f84f0566a0399cfddf4f6384feef54fc50e4bc8198"
+  },
+  "009": {
+    "url": "https://raw.githubusercontent.com/Odoo-Turkey-Community/e_donusum/d694a3b80c2e9a4f1a79766ecaad1e4be788e442/gib_base_2kb/data/template/e-Arsiv.xslt",
+    "sha256": "f7a94f493da4bcaf3ea49070e97493144f29010d74f42b7fe4d663e375ae684f"
+  },
+  "010": {
+    "url": "https://raw.githubusercontent.com/Odoo-Turkey-Community/e_donusum/d694a3b80c2e9a4f1a79766ecaad1e4be788e442/gib_base_2kb/data/template/e-Fatura.xslt",
+    "sha256": "d7ed7eb59414700539c92a3a68756d1c5c59aa7c0dedc6c9d1f5cb674966369f"
+  },
+  "015": {
+    "url": "https://raw.githubusercontent.com/ayca494/NilveraAPI/fb771f731ad5f46e95db8caee554d8a4ba4980f4/NilveraAPI/BaseXslt/E-Archive/3bad4083-fa25-4bb8-82a3-65e8369c8280.xslt",
+    "sha256": "b46124de7e5a33c5c8e0bf6e4c182e58b0a1bf885c94be1629164f08248c304f"
+  },
+  "016": {
+    "url": "https://raw.githubusercontent.com/ayca494/NilveraAPI/fb771f731ad5f46e95db8caee554d8a4ba4980f4/NilveraAPI/BaseXslt/E-Invoice/ca747ee5-9c0d-4410-9378-02bc4a5e31fa.xslt",
+    "sha256": "85da69f40960794777e59fc8c5d28a36d40890e019fc0e406f725d7b42412887"
+  },
+  "020": {
+    "url": "https://raw.githubusercontent.com/bdogan/ubl-tr-generator/ac122fa99e10af3a4c9e47be2ce326ee5a6437a9/example/sample.xslt",
+    "sha256": "a62a6ee65d3f4ba8f6c3ad8050866ff20ea1432483fed66b0acbb68217b364ff"
+  },
+  "021": {
+    "url": "https://raw.githubusercontent.com/berkayakcay/react-invoice-builder/96bbbe12acadd9cd01193e361942379831e11fdf/public/templates/Invoice/I/earchive.xslt",
+    "sha256": "34bf77b75bbcd8d823d0caa7e47618f52eac69ff2df6f2c53b874d493edb6932"
+  },
+  "023": {
+    "url": "https://raw.githubusercontent.com/berkayakcay/react-invoice-builder/96bbbe12acadd9cd01193e361942379831e11fdf/public/templates/Invoice/II/earchive.xslt",
+    "sha256": "694b1ac1999635e7432aa6033b91860a90eb8a93bd626213043cd166443ba240"
+  },
+  "025": {
+    "url": "https://raw.githubusercontent.com/berkayakcay/react-invoice-builder/96bbbe12acadd9cd01193e361942379831e11fdf/public/templates/Invoice/III/earchive.xslt",
+    "sha256": "ba78ccd6636a2bdb0b7a45664d28a526157873802dc9314be6bb700c81b8be91"
+  },
+  "029": {
+    "url": "https://raw.githubusercontent.com/berkayakcay/react-invoice-builder/96bbbe12acadd9cd01193e361942379831e11fdf/public/templates/Invoice/V/earchive.xslt",
+    "sha256": "003eb88bf9d44184370f16293c5b3ed3d3fc10c851afdc09bcfb2f101c89972a"
+  },
+  "031": {
+    "url": "https://raw.githubusercontent.com/berkayakcay/react-invoice-builder/96bbbe12acadd9cd01193e361942379831e11fdf/public/templates/Invoice/VI/earchive.xslt",
+    "sha256": "4f8ff5d4c975c4a72bbc9571d8fb94d388709959c83df8223659cb46f504c6b0"
+  },
+  "035": {
+    "url": "https://raw.githubusercontent.com/burakdemirsw/ResimDuzenleme/99d8fa5ee0f89a12c912a960320e229f978c3dbe/ResimDuzenleme/Objects/general.xslt",
+    "sha256": "cc3d0d2b782ce324f801715d5b3104ef064446a73bb515dfe0875b30c62ff3d2"
+  },
+  "036": {
+    "url": "https://raw.githubusercontent.com/cbr00t/EIslem_XSLT/edadbecaa6b91816aaa6cea9b5a2c50cd04c3431/EArsivGosterim.xslt",
+    "sha256": "3b6bd73c2037240443b8f446d2b8e498138e0df048afe97dd6babe909f68082b"
+  },
+  "037": {
+    "url": "https://raw.githubusercontent.com/cbr00t/EIslem_XSLT/edadbecaa6b91816aaa6cea9b5a2c50cd04c3431/EFaturaGosterim.xslt",
+    "sha256": "39a22e5a10f137e3e0597b07c791417c9e44003d6f29b787a9aa8b2ea26499ee"
+  },
+  "039": {
+    "url": "https://raw.githubusercontent.com/cbr00t/EIslem_XSLT/edadbecaa6b91816aaa6cea9b5a2c50cd04c3431/Sky_EIslemGosterim.xslt",
+    "sha256": "34bdb9a3e0ab734967300de0a13494d2434f1e74bba620028182551e1d4f7b12"
+  },
+  "041": {
+    "url": "https://raw.githubusercontent.com/emreeyi/zee_p_01/8e1b4db0c3752314b6e78ae9f6de9b85998229a1/src/zpro_euyg_earchive_previw.xslt.source.xml",
+    "sha256": "9a6a3fb9f7c813edb57837aac579f2f8ea44f138fa01ddaac1e656adf8a1d2dd"
+  },
+  "047": {
+    "url": "https://raw.githubusercontent.com/harungecit/ubl-viewer/336700b68c7566fca889b771235eadb67354ac06/src/xslt/tr/invoice.xslt",
+    "sha256": "5c35a885ec39b7fcf3bb985095f27a6a0ee7dcd96c8a6ad9a4f49f8524c39be5"
+  },
+  "048": {
+    "url": "https://raw.githubusercontent.com/huseyinyildirim/ubltr_e_fatura/d040f97875b4243320f927e52513b7418c1b24ab/ubltr/efatura.xslt",
+    "sha256": "5f478d4084cd82d67b7887b7e9d4c43e1bb6e8fa2adc2f3d8ab154239fb19c94"
+  },
+  "049": {
+    "url": "https://raw.githubusercontent.com/isisedonusum/SampleXE8/ba5975241e781f9e8b14d6a0b291001f5e7f2062/GeneralWithCss.xslt",
+    "sha256": "ca7f5d40c33fa74c226461ae82f365a9f8c6784def548aa1f4624b5d97d45aa7"
+  },
+  "050": {
+    "url": "https://raw.githubusercontent.com/izibiz/izibiz-java-soap-client/58da438fdc4ceb8368b304517817af6e10a3ab63/xslt/archive.txt",
+    "sha256": "06a1288a0ac7d23d2e077f3c52bfd232bae66dc65d5f15c91a12f861a064beac"
+  },
+  "051": {
+    "url": "https://raw.githubusercontent.com/izibiz/izibiz-java-soap-client/58da438fdc4ceb8368b304517817af6e10a3ab63/xslt/invoice.txt",
+    "sha256": "127c9b6f2a11c6c0a5f9e238500133dd280f3dfe663be33692ec68f74eb6a32a"
+  },
+  "054": {
+    "url": "https://raw.githubusercontent.com/mrteksoftwares/mrtek-efatura/add85c8e4fa605419a3614f7d994854f7d02a98b/src/MrTEK_EFatura/Resources/xslt.txt",
+    "sha256": "6d960f0724d76e0c3d4e818f0ffbb8360ca017ca8b54881f755d3f440c43d8ff"
+  },
+  "070": {
+    "url": "https://raw.githubusercontent.com/spolt/XsltCraft-v2/ec82e9ceb78314a41009777da690f94d2fe41b14/backend/XsltCraft.Application.Tests/ThemeSlots/Fixtures/gib-template.xslt",
+    "sha256": "ba45d69b5b3a0ba38296d9c66ef697a1803c560f2b084205e10a7d04f77ca48b"
+  },
+  "072": {
+    "url": "https://raw.githubusercontent.com/spolt/XsltCraft-v2/ec82e9ceb78314a41009777da690f94d2fe41b14/backend/XsltCraft.Tests/__snapshots__/GridV2/Xslt.invoice-content-blocks.verified.txt",
+    "sha256": "3e638b4fa7a819868148d7c690f4c0f7a2628583090650ca30b57f08b87ca992"
+  },
+  "073": {
+    "url": "https://raw.githubusercontent.com/spolt/XsltCraft-v2/ec82e9ceb78314a41009777da690f94d2fe41b14/backend/XsltCraft.Tests/__snapshots__/GridV2/Xslt.invoice-ready-blocks.verified.txt",
+    "sha256": "10b2217f0eaf5b09462aec71f49efd29705d0728565247fa2814419e898cde2b"
+  },
+  "075": {
+    "url": "https://raw.githubusercontent.com/srdlzsy/MerkezAp-/45b9b9032776d3fc096337269353166b9c7688b8/src/FurpaMerkezApi.WebApi/Assets/Xslt/earsiv.xslt",
+    "sha256": "cb6eb54d9de54679239724d01c4cefde557aa565bba55a9e53d1ba4b052545b6"
+  },
+  "076": {
+    "url": "https://raw.githubusercontent.com/srdlzsy/MerkezAp-/45b9b9032776d3fc096337269353166b9c7688b8/src/FurpaMerkezApi.WebApi/Assets/Xslt/efatura.xslt",
+    "sha256": "abf34dd1fe56b8181e4cb22b31376aba3ddaf307bee544d0263ea7c8dfd5c2ca"
+  },
+  "081": {
+    "url": "https://raw.githubusercontent.com/umutfililkci/perakende-sat-/9c5451f636173e743f5752f376e556339fb2b41a/bin/Debug/net10.0-windows/Reports/FastReportTemplates/invoice_template.frx",
+    "sha256": "afc672fb3b6ca9944dc88b61db7ba23a1655b502ae7363f81d4abc68e63b6b0b"
+  },
+  "087": {
+    "url": "https://raw.githubusercontent.com/yunusdem/OfisHal-master/ace0036f1b4df32482e6c9625cf5d46cb775cd76/OfisHal.Web/App_Data/InvoiceTemplates/_default/eaf_eArsiv.xslt",
+    "sha256": "dde8268c926c335bbd57e21caab8e304d67dcf50c6e4abef04e6589131da1599"
+  },
+  "092": {
+    "url": "https://raw.githubusercontent.com/yunusdem/OfisHal-master/ace0036f1b4df32482e6c9625cf5d46cb775cd76/OfisHal.Web/App_Data/InvoiceTemplates/_default/eft_eFaturaDefault_ex.xslt",
+    "sha256": "633156b28bf5f833a142cad8010ad96c7b3af373724c6ab687174848156d7e3e"
+  }
+}
