@@ -13,9 +13,10 @@ from tests.samples.layouts import Cell
 
 ANSWERS = "cevaplar.json"
 SECOND_ANSWERS = "cevaplar-2.json"
+THIRD_ANSWERS = "cevaplar-3.json"
 # Belgeler depoda değildir (README.md); cevaplar ve özetler buradadır.
 ROOT = Path(__file__).resolve().parents[2] / "exam"
-SETS = {"turkce": ANSWERS, "turkce-2": SECOND_ANSWERS}
+SETS = {"turkce": ANSWERS, "turkce-2": SECOND_ANSWERS, "turkce-3": THIRD_ANSWERS}
 MIME = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}
 
 # InvoiceParser Pro, "Invoice Extraction Benchmark v1", CC BY 4.0. Depoya konmaz, sabit
@@ -48,6 +49,7 @@ class ExamDocument:
     pages: int
     fields: dict[str, Cell]
     rows: list[dict[str, Cell]]
+    own_tax_id: str | None = None  # kiracının, yani alıcının numarası
 
 
 def checked(path: Path, digest: str) -> bytes:
@@ -88,6 +90,7 @@ def turkish(name: str) -> Iterator[ExamDocument]:
             item["pages"],
             cells(item["fields"]),
             [cells(row) for row in item["tables"]["line_items"]],
+            item.get("own_tax_id"),
         )
 
 

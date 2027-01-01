@@ -104,6 +104,7 @@ def test_only_the_api_paths_are_forwarded(browser: httpx2.Client) -> None:
     for path in ("/readyz", "/v1/../readyz", "/v1/%2e%2e/readyz"):
         response = browser.get(path)
         assert "postgres" not in response.text, path
+    assert browser.get("/_next/image?url=%2Fhealthz&w=64&q=75").status_code == 404
 
 
 def test_pages_have_a_strict_policy(browser: httpx2.Client) -> None:

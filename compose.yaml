@@ -4,7 +4,8 @@ name: docflow
 x-hardened: &hardened
   init: true
   read_only: true
-  tmpfs: [/tmp]
+  # Bellekte tutulur; yüklenen dosyalar belleği tüketemesin.
+  tmpfs: ["/tmp:size=512m"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
@@ -161,6 +162,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    mem_limit: 1g
 
   worker:
     <<: *hardened
@@ -329,6 +331,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    mem_limit: 1g
 
 # İnternete yalnızca `webhooks` çıkar.
 networks:

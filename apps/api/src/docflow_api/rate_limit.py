@@ -1,12 +1,14 @@
-"""Giriş denemesi sınırı. Sayaçlar Valkey'dedir; e-posta ve IP yalnızca özet olarak yazılır.
+"""Giriş denemesi ve istek sınırı. Sayaçlar Valkey'dedir; e-posta ve IP yalnızca özet yazılır.
 
 Valkey kapalıysa giriş 503 döner: sınırsız parola denemesine izin verilmez. Açık oturumlar ve
-API anahtarları etkilenmez.
+API anahtarları etkilenmez: kimliği doğrulanmış isteklerin sayımı o sırada atlanır.
 """
 
 from __future__ import annotations
 
 import hashlib
+import time
+from uuid import UUID
 
 import redis
 from docflow_core.settings import Settings
@@ -18,6 +20,9 @@ PER_ADDRESS_AND_EMAIL = 10
 PER_ADDRESS = 100
 # Dağıtık denemeyi yavaşlatır; bedeli, hesabı bilen birinin girişi geçici olarak kilitleyebilmesi.
 PER_EMAIL = 50
+# Çalışma alanı başına dakikada; biri bütün bağlantıları tüketip öbürlerini bekletmesin.
+REQUESTS_PER_MINUTE = 1200
+SKIP_SECONDS = 10
 
 
 def _key(kind: str, *parts: str) -> str:
@@ -64,3 +69,34 @@ class LoginLimiter:
             self.client.delete(_key("pair", address, email))
         except redis.RedisError:
             return  # sayaç süresi dolunca kendiliğinden silinir
+
+
+class RequestLimiter:
+    def __init__(self, settings: Settings, limit: int = REQUESTS_PER_MINUTE) -> None:
+        # Her istekte sorulur; yavaş sayaç yanıtları bekletmesin.
+        self.client = redis.Redis.from_url(
+            settings.queue_url.get_secret_value(), socket_connect_timeout=0.5, socket_timeout=0.5
+        )
+        self.limit = limit
+        self.skip_until = 0.0
+
+    def count(self, tenant_id: UUID) -> None:
+        if time.monotonic() < self.skip_until:
+            return
+        minute, second = divmod(int(time.time()), 60)
+        key = f"docflow:requests:{tenant_id}:{minute}"
+        pipeline = self.client.pipeline(transaction=False)
+        pipeline.incr(key)
+        pipeline.expire(key, 120)
+        try:
+            count = pipeline.execute()[0]
+        except redis.RedisError:
+            self.skip_until = time.monotonic() + SKIP_SECONDS
+            return
+        if count > self.limit:
+            raise ApiError(
+                429,
+                "RATE_LIMITED",
+                "Çalışma alanının dakikalık istek sınırı aşıldı.",
+                headers={"Retry-After": str(60 - second)},
+            )
