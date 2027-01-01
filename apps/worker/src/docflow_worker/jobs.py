@@ -23,6 +23,11 @@ MAX_RUNS = 3
 # Adımın süre sınırına eklenen pay: indirme, kayıt ve süreç kapatma için.
 LEASE_MARGIN_SECONDS = 60
 
+# Biten adımın süresi. Adım başlamadan ölen veya yeniden başlayan iş için bir şey yazılmaz.
+STAGE_MS = """stage_ms = CASE WHEN stage IS NULL OR stage_started_at IS NULL THEN stage_ms
+  ELSE stage_ms || jsonb_build_object(stage,
+    round(extract(epoch FROM clock_timestamp() - stage_started_at) * 1000)) END"""
+
 
 class LostLease(Exception):
     """İş bu arada başka bir worker'a geçti, iptal edildi veya bitti."""
@@ -38,6 +43,8 @@ class Job:
     sha256: bytes
     mime_type: str
     type_confirmed: bool
+    request_id: UUID | None
+    waited_ms: int
 
 
 @dataclass(frozen=True)
@@ -55,7 +62,8 @@ def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
     with tenant_transaction(connection, tenant_id):
         row = connection.execute(
             "SELECT j.document_id, j.runs, d.object_key, d.sha256, d.mime_type,"
-            "  j.type_confirmed,"
+            "  j.type_confirmed, j.request_id,"
+            "  round(extract(epoch FROM now() - j.queued_at) * 1000)::bigint,"
             "  d.deleted_at IS NOT NULL OR d.expires_at <= now()"
             " FROM processing_job j JOIN document d ON d.id = j.document_id"
             " WHERE j.id = %s"
@@ -65,13 +73,11 @@ def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
         ).fetchone()
         if row is None:
             return None
-        document_id, runs, object_key, sha256, mime_type, type_confirmed, gone = row
+        document_id, runs, *values, gone = row
         if gone:
             _close(connection, job_id, "cancelled", None)
             return None
-        job = Job(
-            job_id, tenant_id, document_id, runs + 1, object_key, sha256, mime_type, type_confirmed
-        )
+        job = Job(job_id, tenant_id, document_id, runs + 1, *values)
         if runs >= MAX_RUNS:
             # Worker her seferinde öldü; hata yazacak fırsatı olmadı.
             _close(connection, job_id, "failed", "INTERNAL_ERROR")
@@ -79,6 +85,7 @@ def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
             return None
         connection.execute(
             "UPDATE processing_job SET status = 'running', runs = %s, stage = NULL,"
+            " stage_started_at = NULL, stage_ms = '{}',"
             " started_at = coalesce(started_at, now()),"
             " locked_until = now() + make_interval(secs => %s) WHERE id = %s",
             [job.run, LEASE_MARGIN_SECONDS, job_id],
@@ -92,7 +99,8 @@ def enter_stage(connection: Connection, job: Job, stage: str, limit_seconds: flo
     with tenant_transaction(connection, job.tenant_id):
         _check_lease(connection, job)
         connection.execute(
-            "UPDATE processing_job SET stage = %s,"
+            f"UPDATE processing_job SET {STAGE_MS}, stage = %s,"  # noqa: S608
+            " stage_started_at = clock_timestamp(),"
             " locked_until = now() + make_interval(secs => %s) WHERE id = %s",
             [stage, limit_seconds + LEASE_MARGIN_SECONDS, job.id],
         )
@@ -118,21 +126,23 @@ def load_own_ids(connection: Connection, job: Job) -> frozenset[str]:
     return frozenset(row[0] if row else ())
 
 
-def succeed(connection: Connection, job: Job, outcome: Outcome) -> None:
-    """Sonucu, iş ve belge durumunu tek işlemde yazar."""
+def succeed(connection: Connection, job: Job, outcome: Outcome) -> dict[str, int]:
+    """Sonucu, iş ve belge durumunu tek işlemde yazar; adım sürelerini döner."""
     with tenant_transaction(connection, job.tenant_id):
         _check_lease(connection, job)
         _write_result(connection, job, outcome)
-        connection.execute(
-            "UPDATE processing_job SET versions = %s, stage = NULL WHERE id = %s",
+        row = connection.execute(
+            f"UPDATE processing_job SET {STAGE_MS}, versions = %s, stage = NULL"  # noqa: S608
+            " WHERE id = %s RETURNING stage_ms",
             [Jsonb(outcome.versions), job.id],
-        )
+        ).fetchone()
         _close(connection, job.id, "succeeded", None)
         connection.execute(
             "UPDATE document SET page_count = %s, document_type = %s WHERE id = %s",
             [outcome.page_count, outcome.document_type, job.document_id],
         )
         _finish_document(connection, job, "needs_review")
+    return dict(row[0]) if row else {}
 
 
 def _write_result(connection: Connection, job: Job, outcome: Outcome) -> None:
@@ -169,6 +179,10 @@ def fail(connection: Connection, job: Job, error_code: str) -> None:
     """Kalıcı hata. `stage` hatanın hangi adımda çıktığını gösterir."""
     with tenant_transaction(connection, job.tenant_id):
         _check_lease(connection, job)
+        connection.execute(
+            f"UPDATE processing_job SET {STAGE_MS} WHERE id = %s",  # noqa: S608
+            [job.id],
+        )
         _close(connection, job.id, "failed", error_code)
         _finish_document(connection, job, "failed")
 
@@ -181,8 +195,8 @@ def release(connection: Connection, job: Job, error_code: str) -> bool:
     with tenant_transaction(connection, job.tenant_id):
         _check_lease(connection, job)
         connection.execute(
-            "UPDATE processing_job SET status = 'queued', stage = NULL, locked_until = NULL"
-            " WHERE id = %s",
+            "UPDATE processing_job SET status = 'queued', stage = NULL, locked_until = NULL,"
+            " queued_at = now() WHERE id = %s",
             [job.id],
         )
     return True

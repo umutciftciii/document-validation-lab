@@ -44,6 +44,8 @@ class AccessLogMiddleware:
                 "istek",
                 extra={
                     "request_id": request_id,
+                    "tenant_id": str(scope["state"].get("tenant_id", "")),
+                    "document_id": str(scope.get("path_params", {}).get("document_id", "")),
                     "method": scope["method"],
                     "route": route or "(eşleşmedi)",
                     "status": status,
