@@ -21,7 +21,7 @@ import pypdfium2
 from docflow_contracts.types import DocumentSchema, DocumentText
 from docflow_worker.layers.extraction import nuextract
 from docflow_worker.layers.extraction.hybrid import layout_text, prompt_text
-from docflow_worker.layers.extraction.nuextract import questions
+from docflow_worker.layers.extraction.invoice import NEIGHBOURS
 from docflow_worker.layers.extraction.reading import Reading
 from PIL import Image
 
@@ -50,7 +50,12 @@ def json_schema(schema: DocumentSchema) -> dict[str, Any]:
         t.name: {"type": "array", "items": shape({c.name: kind(c.type) for c in t.columns})}
         for t in schema.tables
     }
-    return shape({name: kind(value) for name, value in questions(schema).items()} | tables)
+    neighbours = NEIGHBOURS if schema.name == "invoice" else {}
+    fields: dict[str, Any] = {}
+    for item in schema.fields:
+        fields[item.name] = kind(item.type)
+        fields |= {name: kind(value) for name, value in neighbours.get(item.name, {}).items()}
+    return shape(fields | tables)
 
 
 def descriptions(schema: DocumentSchema) -> str:

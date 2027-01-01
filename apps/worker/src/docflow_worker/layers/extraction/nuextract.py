@@ -3,34 +3,42 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
-from docflow_contracts.types import DocumentSchema
+from docflow_contracts.types import DocumentSchema, FieldDefinition, ValueType
 
-from docflow_worker.layers.extraction.invoice import NEIGHBOURS
+from docflow_worker.layers.extraction.invoice import NEIGHBOURS, ROW_NEIGHBOURS
 
 # Sayılar da basıldığı gibi istenir; çevirme işini `reading.digits` yapar.
 KINDS = {"string": "verbatim-string", "decimal": "verbatim-string", "integer": "verbatim-string"}
 KINDS |= {"date": "date", "currency": "currency", "boolean": "boolean"}
 
 
-def questions(schema: DocumentSchema) -> dict[str, str]:
+def questions(
+    items: Sequence[FieldDefinition], neighbours: dict[str, dict[str, ValueType]]
+) -> dict[str, str]:
     """Şemanın alanları ve hemen arkalarında, karıştırılan komşu değerler."""
-    asked: dict[str, str] = {}
-    neighbours = NEIGHBOURS if schema.name == "invoice" else {}
-    for item in schema.fields:
+    asked: dict[str, ValueType] = {}
+    for item in items:
         asked[item.name] = item.type
         asked |= neighbours.get(item.name, {})
-    return asked
+    return {name: KINDS[kind] for name, kind in asked.items()}
+
+
+def template(schema: DocumentSchema) -> dict[str, Any]:
+    known = schema.name == "invoice"
+    fields: dict[str, Any] = dict(questions(schema.fields, NEIGHBOURS if known else {}))
+    for table in schema.tables:
+        fields[table.name] = [questions(table.columns, ROW_NEIGHBOURS if known else {})]
+    return fields
 
 
 def request(document: list[dict[str, Any]], schema: DocumentSchema) -> dict[str, Any]:
-    fields: dict[str, Any] = {name: KINDS[kind] for name, kind in questions(schema).items()}
-    tables = {t.name: [{c.name: KINDS[c.type] for c in t.columns}] for t in schema.tables}
     return {
         "messages": [{"role": "user", "content": document}],
         "chat_template_kwargs": {
-            "template": json.dumps(fields | tables, indent=4),
+            "template": json.dumps(template(schema), indent=4),
             "enable_thinking": False,
         },
     }
