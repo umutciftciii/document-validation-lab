@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from docflow_worker.errors import DocumentError
+from docflow_worker.sandbox import seal
 
 MAX_PAGES = 10
 MAX_PIXELS = 100_000_000
@@ -210,7 +211,10 @@ def inspect(content: bytes) -> list[bytes]:
 
 
 def main() -> None:
+    import pypdfium2.raw  # noqa: F401  kitaplık kapanmadan yüklenir
+
     limit_resources()
+    seal()
     pages: list[bytes] = []
     result: dict[str, object]
     try:

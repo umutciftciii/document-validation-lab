@@ -28,6 +28,7 @@ from docflow_worker.inspect_file import (
     limit_resources,
     pdf_errors,
 )
+from docflow_worker.sandbox import seal
 
 DETECTOR = "PP-OCRv5_mobile_det"
 RECOGNIZER = "latin_PP-OCRv5_mobile_rec"
@@ -409,19 +410,27 @@ def read_images(content: bytes, ocr: Ocr, dpi: int, numbers: list[int]) -> list[
 
 
 def main() -> None:
+    import pypdfium2.raw  # noqa: F401  kitaplık kapanmadan yüklenir
+
     result: dict[str, object]
     pages: object = None
     try:
         if len(sys.argv) == 1:
             limit_resources()
+            seal()
             pages = read_text_layer(sys.stdin.buffer.read())
         else:
             models, dpi, numbers = sys.argv[1:]
             os.environ["OPENBLAS_NUM_THREADS"] = "1"  # yoksa çekirdek başına bellek ayırır
+            # ONNX Runtime 1.32 kullanım bilgisini varsayılan olarak Microsoft'a yollar.
+            os.environ["ORT_DISABLE_TELEMETRY"] = "1"
             limit_resources(OCR_MEMORY_BYTES, OCR_CPU_SECONDS, processes=None)
+            import numpy.ma  # noqa: F401  percentile ilk kullanımda yükler; kapandıktan sonra yüklenemez
+
             # Model iş parçacıkları açılınca yenisi yasaklanır; dosya ancak bundan sonra okunur.
             ocr = Ocr(Path(models))
             resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
+            seal()
             wanted = [int(number) for number in numbers.split(",")]
             pages = read_images(sys.stdin.buffer.read(), ocr, int(dpi), wanted)
         result = {}

@@ -8,7 +8,7 @@ services:
       - ${RECEIVER_SCRIPT:?}:/receiver.py:ro
       - ${RECEIVER_CERTS:?}:/certs:ro
     networks:
-      default:
+      internet:
         aliases: [alici.test, ic-ag.test]
     healthcheck:
       test: [CMD, test, -e, /tmp/requests]

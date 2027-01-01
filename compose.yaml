@@ -27,6 +27,7 @@ services:
       POSTGRES_DB: docflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     volumes: ["postgres-data:/var/lib/postgresql"]
+    networks: [published, backend]
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
     healthcheck:
       # TCP denetimi: ilk kurulumdaki geçici sunucu yalnızca soketten dinler.
@@ -51,6 +52,7 @@ services:
       DOCFLOW_APP_PASSWORD: ${DOCFLOW_APP_PASSWORD:?}
       DOCFLOW_DISPATCHER_PASSWORD: ${DOCFLOW_DISPATCHER_PASSWORD:?}
     volumes: ["./infra/postgres/roles.sh:/roles.sh:ro"]
+    networks: [backend]
     depends_on:
       postgres: {condition: service_healthy}
     restart: on-failure:5
@@ -64,6 +66,7 @@ services:
       DOCFLOW_MIGRATION_DATABASE_URL: postgresql://docflow_owner:${DOCFLOW_OWNER_PASSWORD:?}@postgres:5432/docflow
       DOCFLOW_DEMO_PASSWORD: ${DOCFLOW_DEMO_PASSWORD:?}
     volumes: ["./packages/contracts/schemas:/contracts:ro"]
+    networks: [backend]
     depends_on:
       db-roles: {condition: service_completed_successfully}
     restart: on-failure:5
@@ -80,6 +83,7 @@ services:
         exec valkey-server --requirepass "$$VALKEY_PASSWORD"
         --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction
     volumes: ["valkey-data:/data"]
+    networks: [published, backend]
     ports: ["127.0.0.1:${VALKEY_PORT:-6379}:6379"]
     healthcheck:
       test: [CMD-SHELL, 'REDISCLI_AUTH="$$VALKEY_PASSWORD" valkey-cli ping | grep -q PONG']
@@ -112,6 +116,7 @@ services:
       # Tek düğümde taşınacak bağlantı yok; varsayılan 10 saniye kapanışı uzatır.
       - -volume.preStopSeconds=1
     volumes: ["seaweedfs-data:/data"]
+    networks: [published, backend]
     ports: ["127.0.0.1:${S3_PORT:-8333}:8333"]
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"]
@@ -128,6 +133,7 @@ services:
     pull_policy: never
     command: [python, -m, docflow_core.storage]
     environment: *app-env
+    networks: [backend]
     depends_on:
       seaweedfs: {condition: service_healthy}
     restart: on-failure:5
@@ -143,6 +149,7 @@ services:
     environment:
       <<: *app-env
       DOCFLOW_WEBHOOK_KEY: ${DOCFLOW_WEBHOOK_KEY:?}
+    networks: [published, backend]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -177,7 +184,7 @@ services:
       valkey: {condition: service_healthy}
       storage-init: {condition: service_completed_successfully}
       model: {condition: service_healthy}
-    networks: [default, model]
+    networks: [backend, model]
     healthcheck:
       test: [CMD, python, -m, docflow_worker.health]
       interval: 10s
@@ -217,6 +224,7 @@ services:
       DOCFLOW_DISPATCHER_DATABASE_URL: postgresql://docflow_dispatcher:${DOCFLOW_DISPATCHER_PASSWORD:?}@postgres:5432/docflow
       DOCFLOW_QUEUE_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/0
       DOCFLOW_LOG_LEVEL: ${DOCFLOW_LOG_LEVEL:-INFO}
+    networks: [backend]
     depends_on:
       migrate: {condition: service_completed_successfully}
       valkey: {condition: service_healthy}
@@ -238,6 +246,7 @@ services:
     environment:
       <<: *app-env
       DOCFLOW_DISPATCHER_DATABASE_URL: postgresql://docflow_dispatcher:${DOCFLOW_DISPATCHER_PASSWORD:?}@postgres:5432/docflow
+    networks: [backend]
     depends_on:
       migrate: {condition: service_completed_successfully}
       storage-init: {condition: service_completed_successfully}
@@ -261,6 +270,7 @@ services:
       DOCFLOW_DISPATCHER_DATABASE_URL: postgresql://docflow_dispatcher:${DOCFLOW_DISPATCHER_PASSWORD:?}@postgres:5432/docflow
       DOCFLOW_QUEUE_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/0
       DOCFLOW_LOG_LEVEL: ${DOCFLOW_LOG_LEVEL:-INFO}
+    networks: [backend]
     depends_on:
       migrate: {condition: service_completed_successfully}
       worker: {condition: service_started} # imajı worker derler
@@ -286,6 +296,7 @@ services:
       DOCFLOW_PUBLIC_API_URL: ${DOCFLOW_PUBLIC_API_URL:-http://localhost:8000}
       DOCFLOW_WEBHOOK_PRIVATE_HOSTS: ${DOCFLOW_WEBHOOK_PRIVATE_HOSTS:-}
       DOCFLOW_LOG_LEVEL: ${DOCFLOW_LOG_LEVEL:-INFO}
+    networks: [backend, internet]
     depends_on:
       migrate: {condition: service_completed_successfully}
       valkey: {condition: service_healthy}
@@ -308,6 +319,7 @@ services:
       dockerfile: infra/docker/web.Dockerfile
     environment:
       DOCFLOW_API_URL: http://api:8000
+    networks: [published, backend]
     ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
@@ -315,9 +327,18 @@ services:
       timeout: 5s
       retries: 20
 
+# İnternete yalnızca `webhooks` çıkar.
 networks:
+  # Servislerin birbirine ulaştığı ağ; dışarıya yolu yoktur.
+  backend:
+    internal: true
   model:
     internal: true
+  # Portunu bu makineye açan servisler için. Adres çevirisi kapalıdır: dışarı giden istek yanıt alamaz.
+  published:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  internet:
 
 volumes:
   postgres-data:
