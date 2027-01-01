@@ -235,7 +235,7 @@ export const tr = {
     CSRF_FAILED: "Oturum doğrulanamadı. Sayfayı yenileyip yeniden deneyin.",
     NOT_FOUND: "Belge bulunamadı.",
     VALIDATION_FAILED: "İstek kabul edilmedi.",
-    RATE_LIMITED: "Dakikalık yükleme sınırı aşıldı. Bir dakika sonra yeniden deneyin.",
+    RATE_LIMITED: "Dakikalık sınır aşıldı. Bir dakika sonra yeniden deneyin.",
     IDEMPOTENCY_KEY_REUSED: "Bu yükleme başka bir içerikle yapılmış. Dosyayı yeniden seçin.",
     REVISION_CONFLICT: "Belge bu arada değişmiş. Sayfayı yenileyin.",
     INVALID_STATE: "Belgenin durumu bu işleme uygun değil.",

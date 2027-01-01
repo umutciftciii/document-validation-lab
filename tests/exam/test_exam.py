@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from docflow_contracts.layers import SourceFile
-from docflow_contracts.types import DocumentSchema, Extraction, FieldValue
+from docflow_contracts.types import DocumentSchema, DocumentText, Extraction, FieldValue
 
 from tests.ocr_benchmark.engines import TextLayer
 from tests.ocr_benchmark.score import score, was_read
@@ -42,6 +42,21 @@ def test_changed_file_is_not_read(tmp_path: Path) -> None:
         checked(tmp_path / "a.pdf", "0" * 64)
 
 
+def printed(cell: Cell, text: DocumentText) -> bool:
+    """Bazı gerçek tasarımlar birimi sayıya bitişik basar (`40Saat`); kelime kutudan geniştir."""
+    if was_read(cell, text):
+        return True
+    assert cell.box is not None
+    assert cell.page is not None
+    x, y = (cell.box[0] + cell.box[2]) / 2, (cell.box[1] + cell.box[3]) / 2
+    return any(
+        (cell.raw or "") in word.text
+        and word.bbox[0] <= x <= word.bbox[2]
+        and word.bbox[1] <= y <= word.bbox[3]
+        for word in text.pages[cell.page - 1].words
+    )
+
+
 @needs_files
 def test_answers_are_printed_where_they_say() -> None:
     for document in DOCUMENTS:
@@ -52,7 +67,7 @@ def test_answers_are_printed_where_they_say() -> None:
         )
         text = TextLayer().read(file)
         named = [*document.fields.items(), *(item for row in document.rows for item in row.items())]
-        missing = [name for name, cell in named if cell.raw and not was_read(cell, text)]
+        missing = [name for name, cell in named if cell.raw and not printed(cell, text)]
         assert missing == [], document.name
 
 
@@ -62,9 +77,13 @@ def test_amounts_add_up(name: str) -> None:
         fields = cells(item["fields"])
         rows = [cells(row) for row in item["tables"]["line_items"]]
         value = {name: Decimal(cell.value or 0) for name, cell in fields.items() if amount(cell)}
+        # Gerçek tasarımların bir bölümü bazı toplamları basmaz.
+        printed = {name for name, cell in fields.items() if cell.value is not None}
         assert sum(Decimal(row["line_total"].value or 0) for row in rows) == value["subtotal"]
-        assert value["subtotal"] + value["tax_total"] == value["total"]
-        assert value["total"] - value["withholding_total"] == value["payable_total"]
+        if {"tax_total", "total"} <= printed:
+            assert value["subtotal"] + value["tax_total"] == value["total"]
+        if "total" in printed:
+            assert value["total"] - value["withholding_total"] == value["payable_total"]
 
 
 def amount(cell: Cell) -> bool:

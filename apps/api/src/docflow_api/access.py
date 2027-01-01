@@ -125,6 +125,7 @@ class Access:
         else:
             principal = self._session(pool, request)
         request.state.tenant_id = principal.tenant_id  # erişim loguna yazılır
+        request.app.state.request_limiter.count(principal.tenant_id)
         return replace(principal, request_id=UUID(request.state.request_id))
 
     def _api_key(self, pool: ConnectionPool[Connection], key: str, scope: str) -> Principal:

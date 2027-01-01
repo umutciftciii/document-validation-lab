@@ -11,6 +11,7 @@ info:
     - `x-roles`: oturumla erişebilen roller.
     - Başka tenant'a ait kayıt her zaman 404 döner.
     - Veritabanı yanıt vermezse her uç 503 `SERVICE_UNAVAILABLE` dönebilir.
+    - Oturum veya anahtar isteyen her uç, çalışma alanı dakikada 1200 isteği aşınca 429 `RATE_LIMITED` dönebilir.
     - Zaman damgaları UTC ve ISO-8601, ondalık sayılar metin olarak taşınır.
   license:
     name: Proprietary
