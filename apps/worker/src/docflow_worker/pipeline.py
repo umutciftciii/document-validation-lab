@@ -10,7 +10,7 @@ from typing import BinaryIO
 from uuid import UUID
 
 import psycopg
-from docflow_contracts.layers import ExtractionInvalid, SourceFile
+from docflow_contracts.layers import ExtractionInvalid, LayerUnavailable, SourceFile
 from docflow_contracts.types import ValidatedExtraction
 from docflow_core.settings import Settings
 from docflow_core.storage import ObjectStore, StorageUnavailable, page_key
@@ -26,6 +26,7 @@ PREPROCESS_SECONDS = 30
 # Kilit süresi için; uygulama kendi sınırını bundan kısa tutar.
 LAYER_SECONDS = 60
 OCR_SECONDS = 180  # metin katmanı, ardından görüntüler
+EXTRACT_SECONDS = 480
 
 
 def process(
@@ -58,7 +59,11 @@ def execute(
     except (jobs.LostLease, psycopg.OperationalError):
         raise  # veritabanı kesilirse kilit süresi dolunca iş yeniden gönderilir
     except Exception as error:
-        code = "SERVICE_UNAVAILABLE" if isinstance(error, StorageUnavailable) else "INTERNAL_ERROR"
+        code = (
+            "SERVICE_UNAVAILABLE"
+            if isinstance(error, (StorageUnavailable, LayerUnavailable))
+            else "INTERNAL_ERROR"
+        )
         again = jobs.release(connection, job, code)
         logger.warning(
             "iş yarıda kaldı",
@@ -98,7 +103,7 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
     jobs.enter_stage(connection, job, "classifying", LAYER_SECONDS)
     document_type = layers.classifier.classify(text).document_type or schema.document_type
     if document_type == schema.document_type:
-        jobs.enter_stage(connection, job, "extracting", LAYER_SECONDS)
+        jobs.enter_stage(connection, job, "extracting", EXTRACT_SECONDS)
         try:
             extraction = layers.extractor.extract(text, schema)
             jobs.enter_stage(connection, job, "validating", LAYER_SECONDS)

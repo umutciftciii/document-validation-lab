@@ -9,6 +9,7 @@ from docflow_contracts.layers import ClassifierAdapter, ExtractorAdapter, OcrAda
 from docflow_core.settings import Settings
 
 from docflow_worker.layers.classification.mock import MockClassifier
+from docflow_worker.layers.extraction.local import LocalExtractor
 from docflow_worker.layers.extraction.mock import MockExtractor
 from docflow_worker.layers.ocr.local import LocalOcr
 from docflow_worker.layers.ocr.mock import MockOcr
@@ -19,7 +20,10 @@ OCR: Mapping[str, Callable[[Settings], OcrAdapter]] = {
     "local": lambda settings: LocalOcr(settings.ocr_models, settings.ocr_dpi),
 }
 CLASSIFIERS: Mapping[str, type[ClassifierAdapter]] = {"mock": MockClassifier}
-EXTRACTORS: Mapping[str, type[ExtractorAdapter]] = {"mock": MockExtractor}
+EXTRACTORS: Mapping[str, Callable[[Settings], ExtractorAdapter]] = {
+    "mock": lambda _: MockExtractor(),
+    "local": lambda settings: LocalExtractor(settings.model_url),
+}
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,6 @@ def make_layers(settings: Settings) -> Layers:
     return Layers(
         OCR[settings.ocr_backend](settings),
         CLASSIFIERS[settings.classifier_backend](),
-        EXTRACTORS[settings.extractor_backend](),
+        EXTRACTORS[settings.extractor_backend](settings),
         BasicValidator(),
     )
