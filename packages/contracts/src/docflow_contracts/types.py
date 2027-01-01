@@ -40,31 +40,43 @@ class Contract(BaseModel):
 # --- Belge şeması ---
 
 
+type Description = Annotated[str, Field(max_length=500)]
+
+
 class FieldDefinition(Contract):
     name: Name
     type: ValueType
     required: bool
     critical: bool = False
-    description: str = ""
+    description: Description = ""
 
 
 class TableDefinition(Contract):
     name: Name
-    description: str = ""
+    description: Description = ""
     required: bool
-    columns: Annotated[list[FieldDefinition], Field(min_length=1)]
+    columns: Annotated[list[FieldDefinition], Field(min_length=1, max_length=15)]
 
 
 class DocumentSchema(Contract):
     """Belge türünden bağımsız çıkarım şeması; fatura yalnızca bir örneğidir."""
 
     name: Name
-    version: Annotated[int, Field(ge=1)]
+    version: Annotated[int, Field(ge=1, le=9999)]
     document_type: Name
-    description: str = ""
-    fields: list[FieldDefinition]
-    tables: list[TableDefinition]
+    description: Description = ""
+    fields: Annotated[list[FieldDefinition], Field(min_length=1, max_length=60)]
+    tables: Annotated[list[TableDefinition], Field(max_length=5)]
     rules: list[str]
+
+    @model_validator(mode="after")
+    def _names_are_unique(self) -> Self:
+        """Sonuçta alan, adıyla bulunur; aynı ad iki değeri birbirine karıştırırdı."""
+        groups = [[*(f.name for f in self.fields), *(t.name for t in self.tables)], self.rules]
+        groups += [[column.name for column in table.columns] for table in self.tables]
+        if any(len(set(names)) != len(names) for names in groups):
+            raise ValueError("ad tekrarı")
+        return self
 
 
 # --- Metin ---

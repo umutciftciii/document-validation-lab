@@ -6,7 +6,7 @@ import json
 
 import pytest
 from docflow_contracts.layers import ExtractionInvalid, LayerUnavailable
-from docflow_contracts.types import DocumentText, Page
+from docflow_contracts.types import DocumentText, FieldDefinition, Page
 from docflow_worker.layers.extraction.local import LocalExtractor
 
 from .conftest import Model
@@ -65,3 +65,27 @@ def test_service_that_is_down_is_retried_later(model: Model) -> None:
     model.server.server_close()
     with pytest.raises(LayerUnavailable):
         LocalExtractor(model.url, seconds=1).extract(read(), SCHEMA)
+
+
+def test_invoice_rules_work_when_the_schema_wants_fewer_fields(model: Model) -> None:
+    """İstenmeyen alanlar da sorulur, ama sonuca girmez."""
+    fields = [f for f in SCHEMA.fields if f.name in ("total", "supplier_name")]
+    order = FieldDefinition(name="order_number", type="string", required=False)
+    schema = SCHEMA.model_copy(
+        update={"name": "kisa", "version": 2, "fields": [*fields, order], "tables": []}
+    )
+    result = LocalExtractor(model.url).extract(read(), schema)
+    assert set(result.fields) == {"total", "supplier_name", "order_number"}
+    assert result.fields["total"].value == "20960.90"
+    assert result.tables == {}
+    template = json.loads(model.asked[0]["chat_template_kwargs"]["template"])
+    assert {"subtotal", "line_items", "buyer_name"} < set(template)
+
+
+def test_invoice_rules_stay_out_of_a_schema_that_means_something_else(model: Model) -> None:
+    total = FieldDefinition(name="total", type="string", required=False)
+    schema = SCHEMA.model_copy(update={"fields": [total], "tables": []})
+    result = LocalExtractor(model.url).extract(read(), schema)
+    assert result.fields["total"].value == "20.960,90"
+    template = json.loads(model.asked[0]["chat_template_kwargs"]["template"])
+    assert set(template) == {"total"}

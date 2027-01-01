@@ -1,4 +1,4 @@
-"""Faturaya özgü aritmetik. Yalnızca `invoice` şemasında kullanılır.
+"""Faturaya özgü aritmetik. Yalnızca türü `invoice` olan şemalarda kullanılır.
 
 Hiçbir değer hesaplanıp yazılmaz: aritmetik, belgede basılı sayılar arasından doğrusunu seçer.
 """
@@ -6,11 +6,18 @@ Hiçbir değer hesaplanıp yazılmaz: aritmetik, belgede basılı sayılar aras�
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal
 from itertools import combinations
 
-from docflow_contracts.types import BBox, FieldValue, ValueType
+from docflow_contracts.types import (
+    BBox,
+    DocumentSchema,
+    FieldDefinition,
+    FieldValue,
+    TableDefinition,
+    ValueType,
+)
 
 from docflow_worker.layers.extraction.grounding import NOT_FOUND, UNPROVEN, Grounded, Row
 from docflow_worker.layers.extraction.reading import Line, Number, Reading, fold, join, segments
@@ -34,6 +41,25 @@ NEIGHBOURS: dict[str, dict[str, ValueType]] = {
     "issue_date": {"due_date": "date"},
     "currency": {"gross_total_before_discount": "decimal", "discount_total": "decimal"},
 }
+# Aritmetik ve taraf ayrımı bu alanların hepsini bekler.
+FIELDS: dict[str, ValueType] = {
+    "supplier_name": "string",
+    "supplier_tax_id": "string",
+    "invoice_number": "string",
+    "issue_date": "date",
+    "currency": "currency",
+    "subtotal": "decimal",
+    "tax_total": "decimal",
+    "total": "decimal",
+    "withholding_total": "decimal",
+    "payable_total": "decimal",
+}
+COLUMNS: dict[str, ValueType] = {
+    "description": "string",
+    "quantity": "decimal",
+    "unit_price": "decimal",
+    "line_total": "decimal",
+}
 TAX_ID = re.compile(r"\d{10}|[1-9]\d{10}")  # VKN veya TCKN
 LEGAL_FORM = frozenset(["as", "ltd", "sti", "san", "tic", "ve", "limited", "sirketi", "anonim"])
 REGISTRY = re.compile(r"\d{16}")  # MERSİS
@@ -46,6 +72,44 @@ ROW_NEIGHBOURS: dict[str, dict[str, ValueType]] = {
     "quantity": {"unit": "string"},
     "unit_price": {"discount": "string"},
 }
+
+
+def completed(schema: DocumentSchema) -> DocumentSchema:
+    """Fatura şemasında istenmeyen alanlar da sorulur: toplamlar ve taraflar birbirini denetler.
+
+    Aynı adı başka türde kullanan şema faturanın alanlarını kastetmiyordur, olduğu gibi kalır.
+    """
+    if schema.document_type != "invoice":
+        return schema
+    tables = {table.name: table for table in schema.tables}
+    lines = tables.get(TABLE, TableDefinition(name=TABLE, required=False, columns=added(COLUMNS)))
+    tables[TABLE] = lines.model_copy(
+        update={"columns": [*lines.columns, *added(COLUMNS, lines.columns)]}
+    )
+    fields = [*schema.fields, *added(FIELDS, schema.fields)]
+    full = schema.model_copy(update={"fields": fields, "tables": list(tables.values())})
+    return full if applies(full) else schema
+
+
+def added(
+    standard: Mapping[str, ValueType], given: Sequence[FieldDefinition] = ()
+) -> list[FieldDefinition]:
+    known = {item.name for item in given}
+    return [
+        FieldDefinition(name=name, type=kind, required=False)
+        for name, kind in standard.items()
+        if name not in known
+    ]
+
+
+def applies(schema: DocumentSchema) -> bool:
+    if schema.document_type != "invoice":
+        return False
+    columns = next((table.columns for table in schema.tables if table.name == TABLE), [])
+    return all(
+        standard.items() <= {item.name: item.type for item in given}.items()
+        for standard, given in ((FIELDS, schema.fields), (COLUMNS, columns))
+    )
 
 
 def balanced_rows(reading: Reading) -> dict[int, Number]:

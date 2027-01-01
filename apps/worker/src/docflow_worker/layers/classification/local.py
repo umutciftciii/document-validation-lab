@@ -26,6 +26,7 @@ SECONDS = 120  # yanıt yaklaşık 5 sn sürer; gerisi model başka belgeyle me�
 
 class LocalClassifier:
     version = "title-nuextract3-q4-1"
+    types = frozenset({"invoice"})
 
     def __init__(self, url: str, seconds: float = SECONDS) -> None:
         self._model = ModelService(url, seconds)

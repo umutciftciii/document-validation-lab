@@ -43,7 +43,10 @@ class OcrAdapter(Protocol):
 
 
 class ClassifierAdapter(Protocol):
+    """`types`: adıyla tanıdığı türler. Ötekilerin hepsi "other"dır, hangisi olduğu bilinmez."""
+
     version: str
+    types: frozenset[str]
 
     def classify(self, text: DocumentText) -> Classification: ...
 
