@@ -187,6 +187,18 @@ def test_long_table_is_shortened_for_the_model_and_completed_from_the_page() -> 
     assert [row["line_total"].value for row in found] == [f"{n * 10}.00" for n in range(2, 42)]
 
 
+def test_completed_row_has_every_column_even_if_the_table_lacks_one() -> None:
+    """Tutar sütunu olmayan tabloda, modelin atladığı satırın tutarı boş kalır."""
+    head, *_ = INVOICE.split("Kırtasiye")
+    text = read(f"{head}Ürün A{'2':>26}{'10,00':>17}\nÜrün B{'3':>26}{'11,00':>17}")
+    rows = [{"description": "Ürün A", "quantity": "2", "unit_price": "10,00", "line_total": None}]
+    found = assemble(ANSWER | {"line_items": rows}, text, SCHEMA).tables["line_items"]
+    assert [values(row) for row in found] == [
+        {"description": "Ürün A", "quantity": "2", "unit_price": "10.00", "line_total": None},
+        {"description": "Ürün B", "quantity": "3", "unit_price": "11.00", "line_total": None},
+    ]
+
+
 def test_line_total_that_does_not_balance_is_kept_as_printed() -> None:
     """Belgedeki hata düzeltilmez; doğrulama katmanı gösterir."""
     rows = [ANSWER["line_items"][0] | {"line_total": "10.951,99"}, ANSWER["line_items"][1]]
