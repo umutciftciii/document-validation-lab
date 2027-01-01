@@ -11,6 +11,7 @@ import example from "../../../../packages/contracts/examples/result.needs-review
 import nothing from "../../../../packages/contracts/examples/result.nothing-extracted.json";
 import { DocumentList, merge } from "./document-list";
 import { DocumentView } from "./document-view";
+import { FlowSettings } from "./flow-settings";
 import { LoginForm } from "./login-form";
 import { SessionProvider } from "./session";
 import { SettingsForm } from "./settings-form";
@@ -137,6 +138,7 @@ test("işlenemeyen belgenin nedeni görünür, sonucu istenmez", async () => {
   showDocument(example, { status: "failed", latest_job: job });
   expect((await screen.findByRole("alert")).textContent).toContain(tr.error.DOCUMENT_ENCRYPTED);
   expect(calls.map(({ key }) => key)).not.toContain("GET /v1/documents/d1/result");
+  expect(screen.queryByRole("button", { name: tr.actions.retry })).toBeNull(); // aynı hata çıkar
 });
 
 test("silinmiş belge için yeniden deneme önerilmez", async () => {
@@ -229,6 +231,36 @@ test("ret nedeni zorunludur", async () => {
   await press(tr.review.reject);
   expect(await screen.findByText("bize ait değil")).toBeTruthy();
   expect(sent().reason).toBe("bize ait değil");
+});
+
+test("başka tür sayılan belge yine de işletilir", async () => {
+  const reasons = ["REVIEW_REQUIRED_BY_POLICY", "UNSUPPORTED_DOCUMENT_TYPE"];
+  showDocument({ ...example, document_type: "other", fields: {}, tables: {}, reasons });
+  const button = await screen.findByRole("button", { name: tr.review.processAnyway });
+  expect(screen.queryByRole("button", { name: tr.review.approve })).toBeNull();
+  routes["POST /v1/reviews/d1/confirm-type"] = () => {
+    routes["GET /v1/documents/d1"] = () => json(record("d1", { status: "queued" }));
+    return json({ document_id: "d1", job_id: "j2", status: "queued" }, 202);
+  };
+  await userEvent.click(button);
+  expect(await screen.findByText(tr.document.working)).toBeTruthy();
+  const call = calls.find(({ key }) => key === "POST /v1/reviews/d1/confirm-type");
+  expect(JSON.parse(String(call?.init?.body))).toEqual({ expected_revision: example.revision });
+});
+
+test("işlenemeyen belge yeniden denenir", async () => {
+  const job = { ...record("d1").latest_job, status: "failed", error_code: "SERVICE_UNAVAILABLE" } as const;
+  showDocument(example, { status: "failed", latest_job: job });
+  const button = await screen.findByRole("button", { name: tr.actions.retry });
+  routes["POST /v1/documents/d1/retry"] = () => error(409, "INVALID_STATE");
+  await userEvent.click(button);
+  expect(await screen.findByText(tr.error.INVALID_STATE)).toBeTruthy();
+  routes["POST /v1/documents/d1/retry"] = () => {
+    routes["GET /v1/documents/d1"] = () => json(record("d1", { status: "queued" }));
+    return json({ document_id: "d1", job_id: "j2", status: "queued" }, 202);
+  };
+  await press(tr.actions.retry);
+  expect(await screen.findByText(tr.document.working)).toBeTruthy();
 });
 
 test("belge bu arada değiştiyse yazılan korunur ve son hâli yüklenebilir", async () => {
@@ -447,4 +479,77 @@ test("yönetici olmayan ayarı değiştiremez", async () => {
   const box = await screen.findByLabelText<HTMLTextAreaElement>(tr.settings.taxIds);
   expect(box.readOnly).toBe(true);
   expect(screen.queryByRole("button", { name: tr.settings.save })).toBeNull();
+});
+
+// --- Flow ayarları ---
+
+const invoiceSchema = (id: string, version: number, published_at: string | null) => ({
+  id,
+  definition: { name: "invoice", version, document_type: "invoice", fields: [], tables: [], rules: [] },
+  published_at,
+  created_at: "2027-01-01T00:00:00Z",
+});
+const stored = { ...flow, active_schema_version_id: "s1", retention_days: null };
+
+function showFlows(role: Session["role"] = "owner") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/flows"] = () => json({ items: [stored], next_cursor: null });
+  routes["GET /v1/schemas"] = (_, url) =>
+    url.includes("cursor=")
+      ? json({ items: [invoiceSchema("s1", 1, "2027-01-01T00:00:00Z")], next_cursor: null })
+      : json({
+          items: [invoiceSchema("s3", 3, null), invoiceSchema("s2", 2, "2027-01-01T00:00:00Z")],
+          next_cursor: "sonra",
+        });
+  render(
+    <SessionProvider>
+      <FlowSettings />
+    </SessionProvider>,
+  );
+}
+
+const body = (key: string) =>
+  JSON.parse(String(calls.filter((call) => call.key === key).at(-1)?.init?.body)) as unknown;
+
+test("Flow eklenir; taslak şema seçilemez", async () => {
+  showFlows();
+  await press(tr.flows.add);
+  const schema = screen.getByLabelText<HTMLSelectElement>(tr.flows.schema);
+  expect([...schema.options].map(({ value }) => value)).toEqual(["s2", "s1"]);
+  await userEvent.type(screen.getByLabelText(tr.flows.name), " Masraflar ");
+  routes["POST /v1/flows"] = () => error(422, "VALIDATION_FAILED");
+  await userEvent.type(screen.getByLabelText(tr.flows.retention), "90");
+  await press(tr.flows.create);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.flows.invalid);
+  routes["POST /v1/flows"] = (init) =>
+    json({ ...stored, id: "f2", retention_days: null, ...JSON.parse(String(init?.body)) }, 201);
+  await userEvent.clear(screen.getByLabelText(tr.flows.retention));
+  await press(tr.flows.create);
+  expect(await screen.findByText(tr.flows.saved("Masraflar"))).toBeTruthy();
+  expect(body("POST /v1/flows")).toEqual({ name: "Masraflar", active_schema_version_id: "s2" });
+  expect(screen.getByRole("row", { name: /Masraflar.*sürüm 2/ })).toBeTruthy();
+});
+
+test("Flow düzenlenir ve arşivlenir", async () => {
+  showFlows();
+  routes["PATCH /v1/flows/f1"] = (init) => json({ ...stored, ...JSON.parse(String(init?.body)) });
+  await press(tr.flows.editOf("Faturalar"));
+  await userEvent.type(screen.getByLabelText(tr.flows.retention), "10");
+  await press(tr.flows.save);
+  expect(await screen.findByRole("row", { name: /Faturalar.*10 gün/ })).toBeTruthy();
+  expect(body("PATCH /v1/flows/f1")).toEqual({
+    name: "Faturalar",
+    active_schema_version_id: "s1",
+    retention_days: 10,
+  });
+  await press(tr.flows.archiveOf("Faturalar"));
+  expect(await screen.findByText(tr.flows.archived)).toBeTruthy();
+  expect(body("PATCH /v1/flows/f1")).toEqual({ status: "archived" });
+  expect(screen.getByRole("button", { name: tr.flows.activateOf("Faturalar") })).toBeTruthy();
+});
+
+test("yönetici olmayan Flow'ları yalnızca görür", async () => {
+  showFlows("reviewer");
+  expect(await screen.findByRole("row", { name: /Faturalar/ })).toBeTruthy();
+  expect(screen.queryAllByRole("button", { name: /Flow|Düzenle|Arşivle/ })).toHaveLength(0);
 });

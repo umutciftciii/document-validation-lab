@@ -6,8 +6,11 @@ import type {
   ErrorCode,
   ExtractionResult,
   Flow,
+  FlowCreate,
+  FlowUpdate,
   ReviewChange,
   ReviewRequest,
+  SchemaVersion,
   Session,
   TenantSettings,
 } from "@/lib/contract";
@@ -72,6 +75,30 @@ export const api = {
     request<void>("/v1/auth/logout", { method: "POST", headers: { "X-CSRF-Token": csrfToken } }),
   me: (signal: AbortSignal) => request<Session>("/v1/auth/me", { signal }),
   flows: (signal: AbortSignal) => request<Page<Flow>>("/v1/flows?limit=100", { signal }),
+  /** Yayımlanmış şema sürümleri, en yeni önce. */
+  schemas: async (signal: AbortSignal) => {
+    const found: SchemaVersion[] = [];
+    let cursor: string | null = null;
+    do {
+      const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+      const page: Page<SchemaVersion> = await request(`/v1/schemas?limit=100${after}`, { signal });
+      found.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return found.filter(({ published_at }) => published_at !== null);
+  },
+  createFlow: (flow: FlowCreate, csrfToken: string) =>
+    request<Flow>("/v1/flows", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify(flow),
+    }),
+  updateFlow: (id: string, update: FlowUpdate, csrfToken: string) =>
+    request<Flow>(`/v1/flows/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify(update),
+    }),
   documents: (
     query: { status: DocumentStatus | null; limit: number; cursor?: string },
     signal?: AbortSignal,
@@ -89,6 +116,17 @@ export const api = {
       method: "PATCH",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify(body),
+    }),
+  confirmType: (id: string, expected_revision: number, csrfToken: string) =>
+    request<DocumentAccepted>(`${reviewPath(id)}/confirm-type`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify({ expected_revision }),
+    }),
+  retry: (id: string, csrfToken: string) =>
+    request<DocumentAccepted>(`${documentPath(id)}/retry`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrfToken },
     }),
   changes: (id: string, cursor: string | null, signal?: AbortSignal) =>
     request<Page<ReviewChange>>(

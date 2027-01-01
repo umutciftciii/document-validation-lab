@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { ApiFailure, api, documentPath, failureMessage } from "@/lib/api";
-import type { DocumentRecord, ExtractionResult, ReviewRequest } from "@/lib/contract";
+import type { DocumentRecord, ErrorCode, ExtractionResult, ReviewRequest } from "@/lib/contract";
 import { EMPTY, changeCount, firstWrong, rowOf, toRequest } from "@/lib/draft";
 import { timestamp } from "@/lib/format";
 import { cells } from "@/lib/result";
@@ -21,6 +21,13 @@ import { StatusBadge, isWorking } from "./status-badge";
 import { useLeaveWarning } from "./use-leave-warning";
 
 const REFRESH_MS = 1500;
+/** Aynı dosyada yeniden çıkacak hatalar; yeniden denemek sonucu değiştirmez. */
+const PERMANENT: ErrorCode[] = [
+  "DOCUMENT_ENCRYPTED",
+  "DOCUMENT_REJECTED",
+  "DOCUMENT_UNSUPPORTED",
+  "PAGE_LIMIT_EXCEEDED",
+];
 
 interface Loaded {
   document: DocumentRecord;
@@ -110,13 +117,39 @@ function Details({ document, result, ...actions }: Loaded & Actions) {
       </div>
       {isWorking(document) && <Notice kind="info">{tr.document.working}</Notice>}
       {document.status === "failed" && (
-        <Notice kind="error">
-          <strong>{tr.document.failed}.</strong>{" "}
-          {tr.error[document.latest_job.error_code ?? "INTERNAL_ERROR"]}
-        </Notice>
+        <Failed key={document.latest_job.id} document={document} onReload={actions.onReload} />
       )}
       {result !== null && <Decision result={result} />}
       {result !== null && <Result document={document} result={result} {...actions} />}
+    </>
+  );
+}
+
+function Failed({ document, onReload }: { document: DocumentRecord; onReload: () => void }) {
+  const session = useSession();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const code = document.latest_job.error_code ?? "INTERNAL_ERROR";
+  const offered = session.role !== "viewer" && !PERMANENT.includes(code) && !busy;
+
+  async function retry() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api.retry(document.id, session.csrf_token);
+      onReload();
+    } catch (error) {
+      if (!handleSignedOut(error)) setFailure(error);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Notice kind="error" onRetry={offered ? () => void retry() : undefined}>
+        <strong>{tr.document.failed}.</strong> {tr.error[code]}
+      </Notice>
+      {failure !== null && <Notice kind="error">{failureMessage(failure)}</Notice>}
     </>
   );
 }
@@ -174,6 +207,18 @@ function Result({ document, result, onResult, onReload }: ResultProps) {
       if (!handleSignedOut(error)) setFailure(error);
     }
     setBusy(false);
+  }
+
+  async function confirmType() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api.confirmType(document.id, result.revision, session.csrf_token);
+      onReload();
+    } catch (error) {
+      if (!handleSignedOut(error)) setFailure(error);
+      setBusy(false);
+    }
   }
 
   function save() {
@@ -237,6 +282,7 @@ function Result({ document, result, onResult, onReload }: ResultProps) {
               setFailure(null);
               if (selected !== null && !all.some(({ path }) => path === selected)) select(null);
             }}
+            onConfirmType={() => void confirmType()}
             onDecide={(action, reason) => void send({ action, ...(reason !== "" && { reason }) })}
           />
         )}

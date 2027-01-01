@@ -101,8 +101,12 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
         content.seek(0)
         text = layers.ocr.read(SourceFile(content, job.mime_type, job.sha256, page_count))
 
-    jobs.enter_stage(connection, job, "classifying", CLASSIFY_SECONDS)
-    known = layers.classifier.classify(text).document_type
+    known: str | None
+    if job.type_confirmed:
+        known = schema.document_type  # kişi belgeye baktı; sınıflandırıcıya sorulmaz
+    else:
+        jobs.enter_stage(connection, job, "classifying", CLASSIFY_SECONDS)
+        known = layers.classifier.classify(text).document_type
     if known == "other" and schema.document_type not in layers.classifier.types:
         known = None  # Flow'un türü de "other" içindedir; ayırt edilemez
     document_type = known or schema.document_type

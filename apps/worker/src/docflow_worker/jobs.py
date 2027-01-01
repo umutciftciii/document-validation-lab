@@ -37,6 +37,7 @@ class Job:
     object_key: str
     sha256: bytes
     mime_type: str
+    type_confirmed: bool
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
     with tenant_transaction(connection, tenant_id):
         row = connection.execute(
             "SELECT j.document_id, j.runs, d.object_key, d.sha256, d.mime_type,"
+            "  j.type_confirmed,"
             "  d.deleted_at IS NOT NULL OR d.expires_at <= now()"
             " FROM processing_job j JOIN document d ON d.id = j.document_id"
             " WHERE j.id = %s"
@@ -63,11 +65,13 @@ def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
         ).fetchone()
         if row is None:
             return None
-        document_id, runs, object_key, sha256, mime_type, gone = row
+        document_id, runs, object_key, sha256, mime_type, type_confirmed, gone = row
         if gone:
             _close(connection, job_id, "cancelled", None)
             return None
-        job = Job(job_id, tenant_id, document_id, runs + 1, object_key, sha256, mime_type)
+        job = Job(
+            job_id, tenant_id, document_id, runs + 1, object_key, sha256, mime_type, type_confirmed
+        )
         if runs >= MAX_RUNS:
             # Worker her seferinde öldü; hata yazacak fırsatı olmadı.
             _close(connection, job_id, "failed", "INTERNAL_ERROR")

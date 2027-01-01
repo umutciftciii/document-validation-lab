@@ -213,6 +213,58 @@ def test_unsupported_document_can_only_be_rejected(client: Client) -> None:
     assert review(client, document, "reject", reason="irsaliye").json()["status"] == "rejected"
 
 
+def confirm_type(client: Client, document: str, revision: int = 1) -> Any:
+    path = f"/v1/reviews/{document}/confirm-type"
+    headers = client.session(A, "reviewer")
+    return client.call("POST", path, headers, {"expected_revision": revision})
+
+
+def test_reviewer_can_have_a_rejected_type_processed(client: Client, admin: Admin) -> None:
+    from tests.samples.others import make_waybill
+
+    document = upload(client, make_waybill()[0])
+    first = finished(client, document)
+    assert code(confirm_type(client, document, 2)) == (409, "REVISION_CONFLICT")
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(lambda _: confirm_type(client, document), range(4)))
+    assert sorted(answer.status_code for answer in answers) == [202, 409, 409, 409]
+    after = finished(client, document)
+    assert (after["document_type"], after["revision"]) == ("invoice", 2)
+    assert after["latest_job"]["attempt"] == 2
+    assert after["latest_job"]["id"] != first["latest_job"]["id"]
+    body = result(client, document)
+    assert "UNSUPPORTED_DOCUMENT_TYPE" not in body["reasons"]
+    assert "DOCUMENT_TYPE_UNCERTAIN" not in body["reasons"]
+    assert list(body["fields"])
+    assert audits(admin, document) == [("document.type_confirmed", {"revision": 1})]
+    assert code(confirm_type(client, document, 2)) == (409, "INVALID_STATE")
+
+
+def test_confirmed_type_survives_a_failure(client: Client, admin: Admin) -> None:
+    """Kişinin kararı, işleme yarıda kalıp yeniden denense de geçerlidir."""
+    from tests.samples.others import make_waybill
+
+    document = upload(client, make_waybill()[0])
+    finished(client, document)
+    retry = f"/v1/documents/{document}/retry"
+    assert code(client.call("POST", retry, client.session(A))) == (409, "INVALID_STATE")
+    admin.execute(
+        "UPDATE processing_job SET type_confirmed = true WHERE document_id = %s", [document]
+    )
+    admin.execute("UPDATE document SET status = 'failed' WHERE id = %s", [document])
+    assert client.call("POST", retry, client.session(A)).status_code == 202
+    assert finished(client, document)["document_type"] == "invoice"
+    assert audits(admin, document) == [("document.retried", {})]
+
+
+def test_attempts_are_limited(client: Client, admin: Admin) -> None:
+    document = upload(client, b"%PDF-1.7\n%%EOF\n")
+    finished(client, document)
+    admin.execute("UPDATE processing_job SET attempt = 10 WHERE document_id = %s", [document])
+    response = client.call("POST", f"/v1/documents/{document}/retry", client.session(A))
+    assert code(response) == (409, "INVALID_STATE")
+
+
 def test_document_without_a_result_cannot_be_reviewed(client: Client) -> None:
     document = upload(client, b"%PDF-1.7\n%%EOF\n")
     finished(client, document)
