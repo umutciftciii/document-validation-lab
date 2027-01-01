@@ -23,10 +23,11 @@ from docflow_contracts.types import (
 )
 
 from docflow_worker.layers.validation import invoice
-from docflow_worker.layers.validation.rules import OwnRule, Rule, Verdict
+from docflow_worker.layers.validation.rules import CodeRule, OwnRule, Rule, Verdict
 
 BY_TYPE: dict[str, dict[ReasonCode, Rule]] = {"invoice": invoice.RULES}
 OWN_BY_TYPE: dict[str, dict[ReasonCode, OwnRule]] = {"invoice": invoice.OWN_RULES}
+CODES_BY_TYPE: dict[str, dict[ReasonCode, CodeRule]] = {"invoice": invoice.CODE_RULES}
 CHECKED = ("REQUIRED_FIELD_MISSING", "EVIDENCE_MISSING", "INVALID_FORMAT")
 
 
@@ -53,10 +54,14 @@ def has_format(value: str | int | bool, value_type: ValueType) -> bool:
 
 
 class BasicValidator:
-    version = "rules-2"
+    version = "rules-3"
 
     def validate(
-        self, extraction: Extraction, schema: DocumentSchema, own_ids: Collection[str] = ()
+        self,
+        extraction: Extraction,
+        schema: DocumentSchema,
+        own_ids: Collection[str] = (),
+        codes: Collection[str] = (),
     ) -> ValidatedExtraction:
         tables = {table.name: table for table in schema.tables}
         if unknown := extraction.tables.keys() - tables.keys():
@@ -70,14 +75,17 @@ class BasicValidator:
             for code, rule in BY_TYPE.get(schema.document_type, {}).items()
             if code in schema.rules
         }
+        for code, code_rule in CODES_BY_TYPE.get(schema.document_type, {}).items():
+            if code in schema.rules:
+                verdicts[code] = code_rule(extraction, codes)
         for code, own_rule in OWN_BY_TYPE.get(schema.document_type, {}).items():
             verdicts[code] = own_rule(extraction, own_ids)
         for code, verdict in verdicts.items():
             if verdict.checked:
                 checked.add(code)
-            if verdict.field in fields:
-                cell = fields[verdict.field]
-                fields[verdict.field] = cell.model_copy(update={"codes": [*cell.codes, code]})
+            for name in fields.keys() & verdict.fields:
+                cell = fields[name]
+                fields[name] = cell.model_copy(update={"codes": [*cell.codes, code]})
         rows = {
             name: [
                 self._row(row, table.columns, schema.rules)
@@ -93,8 +101,8 @@ class BasicValidator:
                 for t in tables.values()
                 if t.required and not rows[t.name]
             ]
-        for codes in [*found, extraction.reasons]:
-            reasons += [code for code in codes if code not in reasons]
+        for marks in [*found, extraction.reasons]:
+            reasons += [code for code in marks if code not in reasons]
         return ValidatedExtraction(
             fields=fields,
             tables=rows,

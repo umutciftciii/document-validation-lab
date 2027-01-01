@@ -77,10 +77,18 @@ class Word(Contract):
     confidence: Ratio | None = None
 
 
+class Code(Contract):
+    """Karekod. İçeriği metin gibi güvenilmeyen veridir."""
+
+    text: Annotated[str, Field(min_length=1, max_length=4096)]
+    bbox: BBox
+
+
 class Page(Contract):
     number: PageNumber
     source: Literal["text_layer", "ocr"]
     words: list[Word]
+    codes: list[Code] = []
 
 
 class DocumentText(Contract):

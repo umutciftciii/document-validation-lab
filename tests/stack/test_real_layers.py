@@ -10,7 +10,7 @@ from tests.samples.generate import MIME, generate
 
 from .client import Client
 from .conftest import Stack
-from .test_processing import Admin, finished, flat, get, job_row, upload
+from .test_processing import Admin, extraction, finished, flat, get, job_row, upload
 
 pytestmark = pytest.mark.stack
 
@@ -62,6 +62,9 @@ def test_uploaded_file_becomes_correct_json(client: Client, admin: Admin, name: 
         assert 0 <= x0 < x1 <= 1
         assert 0 <= y0 < y1 <= 1
     assert job_row(admin, document)["runs"] == 1
+    reasons, raw = extraction(admin, document)
+    assert "QR_MISMATCH" not in reasons
+    assert ("QR_MISMATCH" in raw["unchecked_rules"]) is (sample.invoice.qr is None)
 
 
 def plain(value: object, kind: str) -> object:

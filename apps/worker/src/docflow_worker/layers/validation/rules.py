@@ -10,10 +10,10 @@ from docflow_contracts.types import Extraction
 
 @dataclass(frozen=True)
 class Verdict:
-    """`checked=False`: kurala bakılamadı. `field`: kuralı bozan başlık alanı."""
+    """`checked=False`: kurala bakılamadı. `fields`: kuralı bozan başlık alanları."""
 
     checked: bool
-    field: str | None = None
+    fields: tuple[str, ...] = ()
 
     @classmethod
     def unchecked(cls) -> Verdict:
@@ -21,8 +21,9 @@ class Verdict:
 
     @classmethod
     def of(cls, holds: bool, field: str) -> Verdict:
-        return cls(checked=True, field=None if holds else field)
+        return cls(checked=True, fields=() if holds else (field,))
 
 
 type Rule = Callable[[Extraction], Verdict]
 type OwnRule = Callable[[Extraction, Collection[str]], Verdict]
+type CodeRule = Callable[[Extraction, Collection[str]], Verdict]
