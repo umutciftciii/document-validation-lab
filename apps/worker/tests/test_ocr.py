@@ -20,6 +20,8 @@ from docflow_worker.layers.ocr.read_file import (
     DETECTOR,
     RECOGNIZER,
     decode,
+    is_dotless,
+    lira,
     ordered,
     photo,
     shrink,
@@ -178,6 +180,36 @@ def test_ctc_drops_repeats_and_blanks() -> None:
         ["a", "a"],
         ["b"],
     ]
+
+
+@pytest.mark.parametrize(
+    ("dotted", "share", "dotless"), [(False, 0.3, True), (True, 0.3, False), (False, 0.01, False)]
+)
+def test_unsure_i_is_decided_by_its_dot(dotted: bool, share: float, dotless: bool) -> None:
+    line = numpy.full((48, 60), 255.0)
+    line[16:38, 29:32] = 0
+    if dotted:
+        line[8:12, 29:32] = 0
+    assert is_dotless(line, 30.0, share) is dotless
+
+
+def test_romanian_s_is_the_turkish_letter() -> None:
+    assert decode(numpy.array([[0.1, 0.9]]), ["", "ș"])[0][0] == "ş"
+
+
+@pytest.mark.parametrize(
+    ("text", "before", "expected"),
+    [
+        ("t", "1.250,00", "₺"),
+        ("ξ", "20,272.01", "₺"),
+        ("t1161,92", "", "₺1161,92"),
+        ("t", "5", "t"),  # beş ton
+        ("€", "1.250,00", "€"),
+        ("tane", "1.250,00", "tane"),
+    ],
+)
+def test_lira_sign_missing_from_the_letters(text: str, before: str, expected: str) -> None:
+    assert lira(text, before) == expected
 
 
 def test_corners_start_at_top_left() -> None:
