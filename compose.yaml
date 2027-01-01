@@ -72,7 +72,7 @@ services:
     restart: on-failure:5
 
   valkey:
-    image: valkey/valkey:9.1.5-alpine@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     environment:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?}
     # Kuyruk verisi bellek dolunca silinmesin; diske en geç bir saniyede yazılsın.
@@ -149,6 +149,7 @@ services:
     environment:
       <<: *app-env
       DOCFLOW_WEBHOOK_KEY: ${DOCFLOW_WEBHOOK_KEY:?}
+      DOCFLOW_WEB_KEY: ${DOCFLOW_WEB_KEY:?}
     networks: [published, backend]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on:
@@ -319,6 +320,8 @@ services:
       dockerfile: infra/docker/web.Dockerfile
     environment:
       DOCFLOW_API_URL: http://api:8000
+      DOCFLOW_WEB_KEY: ${DOCFLOW_WEB_KEY:?}
+      DOCFLOW_TRUSTED_PROXIES: ${DOCFLOW_TRUSTED_PROXIES:-0}
     networks: [published, backend]
     ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
     healthcheck:

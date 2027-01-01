@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -72,6 +73,8 @@ class ApiSettings(Settings):
     """Webhook gizli değerlerini şifreler. Belge açan worker'a bu anahtar verilmez."""
 
     webhook_key: SecretStr
+    # Web arayüzünün ilettiği istemci adresini kanıtlar (`client_address.py`).
+    web_key: Annotated[SecretStr, Field(min_length=32)]
 
 
 @lru_cache

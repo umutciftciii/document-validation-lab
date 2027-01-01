@@ -24,14 +24,21 @@ MAINTENANCE_CHANCE = 100_000
 TIME_LIMIT_MS = 600_000
 
 
+class Broker(RedisBroker):
+    def close(self) -> None:
+        """Dramatiq'in kendi `close` işlevi bağlantıları açık bırakır."""
+        super().close()
+        self.client.connection_pool.disconnect()
+
+
 def make_broker(
     settings: QueueSettings,
     *extra: Middleware,
     queue: str = QUEUE,
     namespace: str = NAMESPACE,
     heartbeat_timeout_ms: int = HEARTBEAT_TIMEOUT_MS,
-) -> RedisBroker:
-    broker = RedisBroker(
+) -> Broker:
+    broker = Broker(  # type: ignore[no-untyped-call]
         url=settings.queue_url.get_secret_value(),
         namespace=namespace,
         heartbeat_timeout=heartbeat_timeout_ms,

@@ -71,6 +71,35 @@ def test_large_and_too_large_uploads(browser: httpx2.Client, stack: Stack) -> No
         assert response.status_code == expected, response.text
 
 
+def test_visitors_do_not_share_the_login_limit(browser: httpx2.Client, stack: Stack) -> None:
+    reset_limits(stack)
+
+    def attempt(forwarded: str) -> int:
+        body = {"email": email(A, "owner"), "password": "yanlış"}
+        headers = {"X-Forwarded-For": forwarded}
+        return browser.post("/v1/auth/login", json=body, headers=headers).status_code
+
+    assert [attempt("203.0.113.7") for _ in range(11)] == [401] * 10 + [429]
+    assert attempt("203.0.113.8") == 401
+    # İstemci listenin başına ne yazarsa yazsın vekilin gördüğü adres sayılır.
+    assert attempt("198.51.100.1, 203.0.113.7") == 429
+    # API'ye doğrudan gelen, adresini anahtarsız yazamaz.
+    for _ in range(10):
+        direct(stack, "203.0.113.9")
+    assert direct(stack, "203.0.113.10") == 429
+    reset_limits(stack)
+
+
+def direct(stack: Stack, address: str) -> int:
+    return httpx2.post(
+        f"http://127.0.0.1:{stack.values['API_PORT']}/v1/auth/login",
+        json={"email": email(A, "viewer"), "password": "yanlış"},
+        headers={"X-DocFlow-Client-Address": address, "X-DocFlow-Web-Key": "uydurma"},
+        timeout=15,
+        trust_env=False,
+    ).status_code
+
+
 def test_only_the_api_paths_are_forwarded(browser: httpx2.Client) -> None:
     for path in ("/readyz", "/v1/../readyz", "/v1/%2e%2e/readyz"):
         response = browser.get(path)

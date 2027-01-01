@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298 AS build
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm install --global pnpm@10.28.0
 WORKDIR /src
@@ -11,7 +11,7 @@ COPY packages/contracts packages/contracts
 COPY apps/web apps/web
 RUN pnpm generate && pnpm --filter @docflow/web build
 
-FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app
 COPY --from=build /src/apps/web/.next/standalone ./

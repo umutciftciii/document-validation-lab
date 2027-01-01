@@ -16,6 +16,7 @@ SETTINGS = ApiSettings(
     s3_secret_key=SecretStr("b"),
     s3_bucket="x",
     webhook_key=SecretStr("k" * 32),
+    web_key=SecretStr("w" * 32),
 )
 CHECKS = {
     "postgres": "check_postgres",
