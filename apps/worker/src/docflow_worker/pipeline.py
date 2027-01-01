@@ -102,13 +102,14 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
 
     jobs.enter_stage(connection, job, "classifying", LAYER_SECONDS)
     document_type = layers.classifier.classify(text).document_type or schema.document_type
+    codes = [code.text for page in text.pages for code in page.codes]
     if document_type == schema.document_type:
         jobs.enter_stage(connection, job, "extracting", EXTRACT_SECONDS)
         try:
             extraction = layers.extractor.extract(text, schema)
             jobs.enter_stage(connection, job, "validating", LAYER_SECONDS)
             result = layers.validator.validate(
-                extraction, schema, jobs.load_own_ids(connection, job)
+                extraction, schema, jobs.load_own_ids(connection, job), codes
             )
         except ExtractionInvalid as error:
             raise DocumentError("EXTRACTION_INVALID") from error
@@ -120,5 +121,5 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
     jobs.succeed(
         connection,
         job,
-        jobs.Outcome(page_count, document_type, schema_id, result, layers.versions),
+        jobs.Outcome(page_count, document_type, schema_id, result, codes, layers.versions),
     )

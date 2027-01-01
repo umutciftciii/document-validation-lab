@@ -6,6 +6,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "docflow-contracts",
   "docflow-core",
+  "docflow-validation",
   "fastapi>=0.120",
   "python-multipart>=0.0.20",
   "uvicorn>=0.38",
@@ -18,3 +19,4 @@ build-backend = "uv_build"
 [tool.uv.sources]
 docflow-contracts = { workspace = true }
 docflow-core = { workspace = true }
+docflow-validation = { workspace = true }

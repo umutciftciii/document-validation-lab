@@ -6,13 +6,15 @@ kural bakılmamış sayılır; boş alanın nedeni zaten ayrıca bildirilir.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+import json
+import re
+from collections.abc import Callable, Collection, Mapping
 from decimal import Decimal, InvalidOperation
 
 from docflow_contracts.tax_ids import is_valid, normal
 from docflow_contracts.types import Extraction, FieldValue, ReasonCode
 
-from docflow_worker.layers.validation.rules import OwnRule, Rule, Verdict
+from docflow_validation.rules import CodeRule, OwnRule, Rule, Verdict
 
 TOLERANCE = Decimal("0.02")  # kuruş yuvarlaması (docs/04)
 LEAST_DIGITS = 5  # yabancı numaralar dahil; daha azı numara değildir
@@ -73,6 +75,69 @@ def own_tax_id(extraction: Extraction, own_ids: Collection[str]) -> Verdict:
     return Verdict.of(normal(field.value) not in own_ids, "supplier_tax_id")
 
 
+# --- Karekod (GİB Karekod Standardı Kılavuzu v1.2: tarih YYYY-AA-GG, tutar 1000.00) ---
+
+
+def plain(value: str) -> str:
+    return re.sub(r"[\W_]", "", value).casefold()
+
+
+def currency(value: str) -> str:
+    return {"TL": "TRY"}.get(value.strip().upper(), value.strip().upper())
+
+
+def same_amount(printed: str, coded: str) -> bool | None:
+    """Kılavuza uymayan ayraç tek anlama geliyorsa okunur, gelmiyorsa tutara bakılmaz."""
+    if re.fullmatch(r"\d{1,15}(\.\d{3})*,\d{1,2}", coded, re.ASCII):
+        coded = coded.replace(".", "").replace(",", ".")
+    if not all(re.fullmatch(r"-?\d{1,15}(\.\d{1,2})?", t, re.ASCII) for t in (printed, coded)):
+        return None
+    return abs(Decimal(printed) - Decimal(coded)) <= TOLERANCE
+
+
+def same_date(printed: str, coded: str) -> bool | None:
+    return printed == coded if re.fullmatch(r"\d{4}-\d\d-\d\d", coded, re.ASCII) else None
+
+
+CODED: dict[str, tuple[str, Callable[[str, str], bool | None]]] = {
+    "no": ("invoice_number", lambda printed, coded: plain(printed) == plain(coded)),
+    "vkntckn": ("supplier_tax_id", lambda printed, coded: normal(printed) == normal(coded)),
+    "tarih": ("issue_date", same_date),
+    "parabirimi": ("currency", lambda printed, coded: currency(printed) == currency(coded)),
+    "vergidahil": ("total", same_amount),
+    "odenecek": ("payable_total", same_amount),
+}
+
+
+def coded_values(text: str) -> dict[str, str]:
+    """Karekoddaki fatura bilgileri; fatura karekodu değilse (ör. ödeme, adres) boş."""
+    try:
+        found = json.loads(text, parse_int=str, parse_float=str)
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    values = {str(k).strip().lower(): v.strip() for k, v in found.items() if isinstance(v, str)}
+    return {key: values[key] for key in CODED if values.get(key)}
+
+
+def qr_code(extraction: Extraction, codes: Collection[str]) -> Verdict:
+    """İki yanda da bulunan değerler karşılaştırılır; birden çok karekodda en yakını alınır."""
+    verdicts: list[Verdict] = []
+    for coded in map(coded_values, codes):
+        answers: dict[str, bool] = {}
+        for key, value in coded.items():
+            name, same = CODED[key]
+            field = extraction.fields.get(name)
+            if field is not None and isinstance(field.value, str):
+                answer = same(field.value, value)
+                if answer is not None:
+                    answers[name] = answer
+        if answers:
+            verdicts.append(Verdict(True, tuple(n for n, holds in answers.items() if not holds)))
+    return min(verdicts, key=lambda verdict: len(verdict.fields), default=Verdict.unchecked())
+
+
 RULES: dict[ReasonCode, Rule] = {
     "TAX_ID_INVALID": tax_id,
     "TOTAL_MISMATCH": total,
@@ -81,3 +146,4 @@ RULES: dict[ReasonCode, Rule] = {
 }
 # Şemanın değil, kuruluşun ayarıyla çalışır: numara tanımlıysa bakılır.
 OWN_RULES: dict[ReasonCode, OwnRule] = {"OWN_TAX_ID_AS_SUPPLIER": own_tax_id}
+CODE_RULES: dict[ReasonCode, CodeRule] = {"QR_MISMATCH": qr_code}

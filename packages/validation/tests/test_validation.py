@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from docflow_contracts.types import (
     MissingReason,
     ValidatedExtraction,
 )
-from docflow_worker.layers.validation.basic import BasicValidator
+from docflow_validation.basic import BasicValidator
 
 from tests.samples.generate import Sample, generate
 
@@ -20,7 +21,13 @@ CONTRACTS = Path(__file__).resolve().parents[3] / "packages" / "contracts"
 INVOICE = DocumentSchema.model_validate_json(
     (CONTRACTS / "schemas" / "invoice.v1.json").read_text(encoding="utf-8")
 )
-RULES = {"TAX_ID_INVALID", "TOTAL_MISMATCH", "PAYABLE_MISMATCH", "LINE_ITEMS_MISMATCH"}
+RULES = {
+    "TAX_ID_INVALID",
+    "TOTAL_MISMATCH",
+    "PAYABLE_MISMATCH",
+    "LINE_ITEMS_MISMATCH",
+    "QR_MISMATCH",
+}
 RIGHT = {
     "supplier_tax_id": "1234567890",
     "subtotal": "1000.00",
@@ -58,11 +65,14 @@ def test_samples_get_exactly_the_planned_reasons(sample: Sample) -> None:
         {k: value(c["value"], c["missing_reason"]) for k, c in row.items()}
         for row in expected["tables"]["line_items"]
     ]
+    qr = expected["qr"]
     result = BasicValidator().validate(
-        Extraction(fields=fields, tables={"line_items": rows}), INVOICE
+        Extraction(fields=fields, tables={"line_items": rows}),
+        INVOICE,
+        codes=[] if qr is None else [json.dumps(qr)],
     )
     assert codes(result) == {*expected["reasons"]} & RULES
-    assert "QR_MISMATCH" in result.unchecked_rules
+    assert ("QR_MISMATCH" in result.unchecked_rules) is (qr is None)
 
 
 def test_right_invoice_passes_every_rule() -> None:
@@ -143,3 +153,79 @@ def test_our_own_number_cannot_be_the_supplier(number: str, marked: bool) -> Non
 
 def test_without_own_numbers_nobody_is_marked() -> None:
     assert "OWN_TAX_ID_AS_SUPPLIER" not in validate(("600.00", "400.00")).reasons
+
+
+# --- Karekod ---
+
+PRINTED = {
+    "invoice_number": "ORN2026000052484",
+    "supplier_tax_id": "1234567890",
+    "issue_date": "2026-07-05",
+    "currency": "TRY",
+    "total": "1200.00",
+    "payable_total": "1200.00",
+}
+CODED = {
+    "vkntckn": "1234567890",
+    "avkntckn": "10000000146",
+    "tarih": "2026-07-05",
+    "no": "ORN2026000052484",
+    "parabirimi": "TRY",
+    "vergidahil": "1200.00",
+    "odenecek": "1200.00",
+}
+
+
+def scanned(*texts: str) -> tuple[set[str], bool]:
+    """Karekodla uyuşmayan alanlar ve kurala bakılıp bakılmadığı."""
+    extraction = Extraction(fields={k: value(v) for k, v in PRINTED.items()}, tables={})
+    result = BasicValidator().validate(extraction, INVOICE, codes=texts)
+    marked = {name for name, cell in result.fields.items() if "QR_MISMATCH" in cell.codes}
+    assert ("QR_MISMATCH" in result.reasons) is bool(marked)
+    assert all(result.fields[name].field.value == text for name, text in PRINTED.items())
+    return marked, "QR_MISMATCH" not in result.unchecked_rules
+
+
+@pytest.mark.parametrize(
+    ("changes", "marked"),
+    [
+        ({}, set()),
+        ({"odenecek": "1100.00"}, {"payable_total"}),
+        ({"no": "ORN2026000052485", "tarih": "2026-05-07"}, {"invoice_number", "issue_date"}),
+        ({"vkntckn": "10000000146"}, {"supplier_tax_id"}),  # alıcı ile satıcı karışmış
+        ({"parabirimi": "EUR"}, {"currency"}),
+        ({"parabirimi": "TL", "vergidahil": "1.200,00", "odenecek": "1200,0"}, set()),
+        ({"no": "orn 2026000052484", "tarih": "05.07.2026", "vergidahil": "1.200"}, set()),
+        ({"odenecek": 1200.01, "vergidahil": 1200}, set()),
+    ],
+)
+def test_qr_code_is_compared_with_the_fields(changes: dict[str, object], marked: set[str]) -> None:
+    assert scanned(json.dumps(CODED | changes)) == (marked, True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "https://ornek.test/fatura?no=1",
+        "[1200]",
+        "{}",
+        '{"odenecek": null, "no": ["x"]}',
+        '{"odenecek": "1e9", "vergidahil": NaN}',
+        '{"odenecek": "1.200"}',
+        "[" * 4096,
+        "9" * 4096,
+    ],
+)
+def test_other_codes_leave_the_rule_unchecked(text: str) -> None:
+    assert scanned(text) == (set(), False)
+
+
+def test_document_without_a_code_leaves_the_rule_unchecked() -> None:
+    assert scanned() == (set(), False)
+
+
+def test_closest_invoice_code_is_used() -> None:
+    other = json.dumps(CODED | {"no": "ORN1", "odenecek": "5.00"})
+    assert scanned("https://ornek.test", other, json.dumps(CODED)) == (set(), True)
+    assert scanned(other) == ({"invoice_number", "payable_total"}, True)

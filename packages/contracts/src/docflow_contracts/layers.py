@@ -58,7 +58,14 @@ class Validator(Protocol):
     version: str
 
     def validate(
-        self, extraction: Extraction, schema: DocumentSchema, own_ids: Collection[str] = ()
+        self,
+        extraction: Extraction,
+        schema: DocumentSchema,
+        own_ids: Collection[str] = (),
+        codes: Collection[str] = (),
     ) -> ValidatedExtraction:
-        """`own_ids`: belgeyi yükleyen kuruluşun kendi numaraları (`tax_ids.normal`)."""
+        """`own_ids`: belgeyi yükleyen kuruluşun kendi numaraları (`tax_ids.normal`).
+
+        `codes`: belgedeki karekodların içeriği; güvenilmeyen veridir.
+        """
         ...

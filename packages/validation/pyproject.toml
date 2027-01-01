@@ -1,0 +1,13 @@
+[project]
+name = "docflow-validation"
+version = "0.0.0"
+description = "Doğrulama katmanı: worker çıkarımdan, API düzeltmeden sonra aynı kuralları çalıştırır."
+requires-python = ">=3.13,<3.14"
+dependencies = ["docflow-contracts"]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+docflow-contracts = { workspace = true }

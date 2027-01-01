@@ -277,4 +277,4 @@ def test_only_the_child_opens_documents() -> None:
     """PDFium worker sürecine yüklenmez."""
     package = Path(isolation.__file__).parent
     users = {p.name for p in package.rglob("*.py") if "import pypdfium2" in p.read_text("utf-8")}
-    assert users == {"inspect_file.py", "read_file.py"}
+    assert users == {"inspect_file.py", "read_codes.py", "read_file.py"}

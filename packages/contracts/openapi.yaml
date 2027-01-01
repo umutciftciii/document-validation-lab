@@ -566,9 +566,12 @@ paths:
       operationId: reviewDocument
       summary: Alanları düzelt veya karar ver
       description: |
-        `save` ve değişiklik içeren `approve` yeni bir revizyon oluşturur. `expected_revision` son
-        revizyondan farklıysa 409 `REVISION_CONFLICT` döner ve hiçbir şey yazılmaz.
-      x-sprint: 2
+        `save` ve değişiklik içeren `approve` yeni bir revizyon oluşturur; kurallar yeni değerlerle
+        yeniden çalışır. `expected_revision` son revizyondan farklıysa 409 `REVISION_CONFLICT`,
+        belge artık incelemede değilse 409 `INVALID_STATE` döner ve hiçbir şey yazılmaz.
+        Uyarısı kalan belge onaylanabilir; karar kişinindir. Türü desteklenmeyen belge onaylanamaz.
+      x-sprint: 3
+      x-ready: true
       x-scope: reviews:write
       x-roles: [owner, admin, reviewer]
       parameters:
@@ -596,7 +599,8 @@ paths:
       tags: [Reviews]
       operationId: listReviewChanges
       summary: Alan değişikliklerinin geçmişi
-      x-sprint: 2
+      x-sprint: 3
+      x-ready: true
       x-scope: results:read
       x-roles: [owner, admin, reviewer, viewer]
       parameters:
@@ -1299,7 +1303,7 @@ components:
       additionalProperties: false
       required:
         [document_id, job_id, status, verified, revision, document_type, schema, fields, tables,
-         reasons, versions, created_at, verified_at]
+         reasons, versions, created_at, verified_at, decision_reason]
       properties:
         document_id: {type: string, format: uuid}
         job_id: {type: string, format: uuid}
@@ -1345,6 +1349,10 @@ components:
             validator: {type: string}
         created_at: {type: string, format: date-time}
         verified_at: {type: [string, 'null'], format: date-time}
+        decision_reason:
+          type: [string, 'null']
+          maxLength: 500
+          description: Onaylayan veya reddeden kişinin yazdığı açıklama
       if:
         properties: {status: {const: approved}}
       then:
@@ -1359,7 +1367,7 @@ components:
     FieldPath:
       type: string
       description: 'Alan yolu: `total` veya `line_items[0].quantity`'
-      pattern: '^[a-z][a-z0-9_]*(\[[0-9]+\]\.[a-z][a-z0-9_]*)?$'
+      pattern: '^[a-z][a-z0-9_]*(\[(0|[1-9][0-9]*)\]\.[a-z][a-z0-9_]*)?$'
       maxLength: 160
     ReviewRequest:
       type: object
@@ -1368,8 +1376,19 @@ components:
       properties:
         action: {type: string, enum: [save, approve, reject]}
         expected_revision: {type: integer, minimum: 1}
-        reason: {type: string, maxLength: 500}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        removed_rows:
+          type: array
+          description: |
+            Silinecek kalem satırları. Numaralar değişiklikten önceki satırlardır; kalan satırlar
+            yeniden numaralanır.
+          maxItems: 500
+          uniqueItems: true
+          items: {type: string, pattern: '^[a-z][a-z0-9_]*\[(0|[1-9][0-9]*)\]$', maxLength: 80}
         changes:
+          description: |
+            Değerler sonuçtaki biçimdedir (`1200.00`, `2026-07-05`). Son satırdan sonraki numara
+            yeni satır açar. Aynı değeri yeniden göndermek değişiklik sayılmaz.
           type: array
           maxItems: 500
           items:
@@ -1378,27 +1397,41 @@ components:
             required: [path, value]
             properties:
               path: {$ref: '#/components/schemas/FieldPath'}
-              value: {type: [string, integer, boolean, 'null']}
-              missing_reason: {$ref: '#/components/schemas/MissingReason'}
+              value: {type: [string, integer, boolean, 'null'], maxLength: 2000}
+              missing_reason:
+                $ref: '#/components/schemas/MissingReason'
+                description: Yalnızca değer null iken verilir ve o zaman zorunludur.
       allOf:
         - if:
             properties: {action: {const: save}}
           then:
-            required: [changes]
-            properties: {changes: {minItems: 1}}
+            anyOf:
+              - required: [changes]
+                properties: {changes: {minItems: 1}}
+              - required: [removed_rows]
+                properties: {removed_rows: {minItems: 1}}
         - if:
             properties: {action: {const: reject}}
           then:
             required: [reason]
-            not: {required: [changes]}
+            not:
+              anyOf:
+                - required: [changes]
+                - required: [removed_rows]
     ReviewChange:
       type: object
-      required: [revision, path, old_value, new_value, actor_id, reason, created_at]
+      description: |
+        Silinen satırın her dolu hücresi, yeni değeri null olan bir kayıttır. Yol, değişiklikten
+        önceki satır numarasını taşır.
+      additionalProperties: false
+      required: [id, revision, path, old_value, new_value, actor_type, actor_id, reason, created_at]
       properties:
+        id: {type: string, format: uuid}
         revision: {type: integer, minimum: 1}
         path: {$ref: '#/components/schemas/FieldPath'}
         old_value: {type: [string, integer, boolean, 'null']}
         new_value: {type: [string, integer, boolean, 'null']}
+        actor_type: {type: string, enum: [user, api_key]}
         actor_id: {type: string, format: uuid}
         reason: {type: [string, 'null']}
         created_at: {type: string, format: date-time}

@@ -15,10 +15,10 @@ import redis
 from docflow_contracts.types import DocumentText
 from docflow_core.queue import NAMESPACE, make_broker, send
 from docflow_core.seed import demo_id
+from docflow_validation.basic import BasicValidator
 from docflow_worker import jobs
 from docflow_worker.dispatcher import ACTOR
 from docflow_worker.layers.extraction.mock import MockExtractor
-from docflow_worker.layers.validation.basic import BasicValidator
 from PIL import Image
 
 from tests.ocr_benchmark.score import was_read
@@ -39,7 +39,7 @@ VERSIONS = {
     "ocr": "mock-1",
     "classifier": "mock-1",
     "extractor": "mock-1",
-    "validator": "rules-2",
+    "validator": "rules-3",
 }
 
 
@@ -141,6 +141,25 @@ def test_samples_are_processed(client: Client, admin: Admin) -> None:
         assert row["runs"] == 1
         assert row["versions"] == VERSIONS
         assert stored(admin, document) == expected(sample)
+
+
+@pytest.mark.parametrize(
+    ("name", "marked", "checked"),
+    [
+        ("01-klasik-sade", False, True),
+        ("04-klasik-karekod-farkli", True, True),
+        ("03-klasik-iskonto", False, False),
+    ],
+)
+def test_qr_code_is_compared(
+    client: Client, admin: Admin, name: str, marked: bool, checked: bool
+) -> None:
+    sample = next(sample for sample in generate() if sample.name == name)
+    document = upload(client, sample.content)
+    finished(client, document)
+    reasons, raw = extraction(admin, document)
+    assert ("QR_MISMATCH" in reasons) is marked
+    assert ("QR_MISMATCH" not in raw["unchecked_rules"]) is checked
 
 
 @pytest.mark.parametrize(
@@ -472,7 +491,7 @@ def test_worker_without_lease_cannot_write(
         schema_id, schema = jobs.load_schema(app, second)
         empty = MockExtractor().extract(DocumentText(pages=[]), schema)
         result = BasicValidator().validate(empty, schema)
-        outcome = jobs.Outcome(2, "invoice", schema_id, result, VERSIONS)
+        outcome = jobs.Outcome(2, "invoice", schema_id, result, [], VERSIONS)
         for write in (
             lambda: jobs.enter_stage(app, first, "ocr", 1),
             lambda: jobs.succeed(app, first, outcome),
