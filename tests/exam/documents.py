@@ -14,9 +14,18 @@ from tests.samples.layouts import Cell
 ANSWERS = "cevaplar.json"
 SECOND_ANSWERS = "cevaplar-2.json"
 THIRD_ANSWERS = "cevaplar-3.json"
+FOURTH_ANSWERS = "cevaplar-4.json"
 # Belgeler depoda değildir (README.md); cevaplar ve özetler buradadır.
 ROOT = Path(__file__).resolve().parents[2] / "exam"
-SETS = {"turkce": ANSWERS, "turkce-2": SECOND_ANSWERS, "turkce-3": THIRD_ANSWERS}
+SETS = {
+    "turkce": ANSWERS,
+    "turkce-2": SECOND_ANSWERS,
+    "turkce-3": THIRD_ANSWERS,
+    "turkce-4": FOURTH_ANSWERS,
+}
+# Fotoğrafı yalnızca ilk sayfayı taşır, cevabında ikinci sayfadaki değerler de vardır. Üretim hatası
+# ölçüm sırasında görüldü; set değiştirilmedi, iki belge puanlanmaz.
+FAULTY = {"12-blok-sade.jpg", "18-cift-uc-oran.jpg"}
 MIME = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}
 
 # InvoiceParser Pro, "Invoice Extraction Benchmark v1", CC BY 4.0. Depoya konmaz, sabit

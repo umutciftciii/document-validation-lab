@@ -58,8 +58,8 @@ SKELETONS = ("bant", "ucsutun", "satirbilgi", "altbilgi", "ikitablo", "sagdikey"
 class Second(Maker):
     seed = 20270102
     vocabulary = LABELS
-    skeletons = SKELETONS
-    suppliers = (
+    skeletons: tuple[str, ...] = SKELETONS
+    suppliers: tuple[str, ...] = (
         "Olmayan Ağaç Ürünleri San. Tic. A.Ş.",
         "Hayâl Gücü Yazılım ve Bilgi İşlem Ltd. Şti.",
         "Yıldıztozu Kimya Sanayi A.Ş.",
@@ -71,12 +71,12 @@ class Second(Maker):
         "Üç Nokta Kırtasiye ve Büro Gereçleri",
         "Şeffaf Cam Doğrama İnşaat Ltd. Şti.",
     )
-    buyers = (
+    buyers: tuple[str, ...] = (
         "Yansıma Lojistik Depoculuk A.Ş.",
         "Varsayılan Müşteri Gıda San. Ltd. Şti.",
         "Eşdeğer Sağlık Hizmetleri A.Ş.",
     )
-    items = (
+    items: tuple[str, ...] = (
         "Meşe parke 14 mm, vernikli",
         "Sunucu kiralama - aylık",
         "Sıvı el sabunu 5 L",
@@ -95,7 +95,7 @@ class Second(Maker):
         "Yazılım lisansı 2026 yılı yenileme",
     )
     page_rows = (7, 11)
-    units = ("", " Ad.", " KG", " Saat", " M2", " Koli")
+    units: tuple[str, ...] = ("", " Ad.", " KG", " Saat", " M2", " Koli")
 
     def __init__(self, number: int, scenario: Scenario) -> None:
         super().__init__(number, scenario)
