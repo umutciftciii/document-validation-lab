@@ -108,7 +108,10 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
             extraction = layers.extractor.extract(text, schema)
             jobs.enter_stage(connection, job, "validating", LAYER_SECONDS)
             result = layers.validator.validate(
-                extraction, schema, jobs.load_own_ids(connection, job)
+                extraction,
+                schema,
+                jobs.load_own_ids(connection, job),
+                [code.text for page in text.pages for code in page.codes],
             )
         except ExtractionInvalid as error:
             raise DocumentError("EXTRACTION_INVALID") from error

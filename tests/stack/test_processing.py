@@ -39,7 +39,7 @@ VERSIONS = {
     "ocr": "mock-1",
     "classifier": "mock-1",
     "extractor": "mock-1",
-    "validator": "rules-2",
+    "validator": "rules-3",
 }
 
 
@@ -141,6 +141,25 @@ def test_samples_are_processed(client: Client, admin: Admin) -> None:
         assert row["runs"] == 1
         assert row["versions"] == VERSIONS
         assert stored(admin, document) == expected(sample)
+
+
+@pytest.mark.parametrize(
+    ("name", "marked", "checked"),
+    [
+        ("01-klasik-sade", False, True),
+        ("04-klasik-karekod-farkli", True, True),
+        ("03-klasik-iskonto", False, False),
+    ],
+)
+def test_qr_code_is_compared(
+    client: Client, admin: Admin, name: str, marked: bool, checked: bool
+) -> None:
+    sample = next(sample for sample in generate() if sample.name == name)
+    document = upload(client, sample.content)
+    finished(client, document)
+    reasons, raw = extraction(admin, document)
+    assert ("QR_MISMATCH" in reasons) is marked
+    assert ("QR_MISMATCH" not in raw["unchecked_rules"]) is checked
 
 
 @pytest.mark.parametrize(
