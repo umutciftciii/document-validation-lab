@@ -13,6 +13,8 @@ export type {
   JobStage,
   MissingReason,
   ReasonCode,
+  ReviewChange,
+  ReviewRequest,
   Role,
   Session,
   TenantSettings,

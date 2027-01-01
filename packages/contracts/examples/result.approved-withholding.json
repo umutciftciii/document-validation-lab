@@ -7,7 +7,27 @@
   "document_type": "invoice",
   "schema": {
     "name": "invoice",
-    "version": 1
+    "version": 1,
+    "columns": {
+      "line_items": [
+        {
+          "name": "description",
+          "value_type": "string"
+        },
+        {
+          "name": "quantity",
+          "value_type": "decimal"
+        },
+        {
+          "name": "unit_price",
+          "value_type": "decimal"
+        },
+        {
+          "name": "line_total",
+          "value_type": "decimal"
+        }
+      ]
+    }
   },
   "fields": {
     "supplier_name": {
