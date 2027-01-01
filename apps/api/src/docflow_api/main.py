@@ -22,7 +22,18 @@ from fastapi import FastAPI, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-from docflow_api import api_keys, auth, documents, errors, flows, results, reviews, tenant, webhooks
+from docflow_api import (
+    api_keys,
+    auth,
+    documents,
+    errors,
+    flows,
+    results,
+    reviews,
+    schemas,
+    tenant,
+    webhooks,
+)
 from docflow_api.access_log import AccessLogMiddleware
 from docflow_api.body_limit import BodyLimitMiddleware
 from docflow_api.rate_limit import LoginLimiter
@@ -72,6 +83,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.include_router(auth.make_router(settings))
     app.include_router(api_keys.router)
     app.include_router(flows.router)
+    app.include_router(schemas.router)
     app.include_router(documents.router)
     app.include_router(results.router)
     app.include_router(reviews.router)

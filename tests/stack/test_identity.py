@@ -18,7 +18,20 @@ import pytest
 from docflow_core.passwords import hash_password
 from docflow_core.seed import ROLES, demo_id
 
-from .client import KEY_BODY, SPEC, A, B, Client, assert_matches_contract, code, email, reset_limits
+from tests.samples.others import make_waybill
+
+from .client import (
+    KEY_BODY,
+    PDF,
+    SPEC,
+    A,
+    B,
+    Client,
+    assert_matches_contract,
+    code,
+    email,
+    reset_limits,
+)
 from .conftest import Stack
 
 pytestmark = pytest.mark.stack
@@ -44,6 +57,27 @@ SAME = {
 WEBHOOK = {"url": "https://alici.invalid/", "subscribed_events": ["document.failed"]}
 
 
+def schema_draft() -> dict[str, Any]:
+    """Aynı ad ve sürüm ikinci kez eklenemez; sınama yinelenebilir olmalıdır."""
+    field = {"name": "number", "type": "string", "required": True}
+    return {
+        "definition": {
+            "name": f"sinama_{uuid4().hex}",
+            "version": 1,
+            "document_type": "waybill",
+            "fields": [field],
+            "tables": [],
+            "rules": [],
+        }
+    }
+
+
+def draft(client: Client, tenant: str) -> str:
+    response = client.call("POST", "/v1/schemas", client.session(tenant), schema_draft())
+    identifier: str = response.json()["id"]
+    return identifier
+
+
 def webhook(client: Client, tenant: str) -> str:
     """Çalışma alanı başına hedef sayısı sınırlıdır: önce eskiler silinir."""
     headers = client.session(tenant)
@@ -51,6 +85,42 @@ def webhook(client: Client, tenant: str) -> str:
         client.call("DELETE", f"/v1/webhooks/{item['id']}", headers)
     identifier: str = client.call("POST", "/v1/webhooks", headers, WEBHOOK).json()["webhook"]["id"]
     return identifier
+
+
+def failed(client: Client, tenant: str) -> str:
+    """Yeniden denenince yine başarısız olur; deneme hakkı azalınca yenisi yüklenir."""
+    return settled(client, tenant, PDF, lambda d: d["status"] == "failed", "failed")
+
+
+def other_type(client: Client, tenant: str) -> str:
+    """Türü doğrulanınca fatura olur; o zaman yenisi yüklenir."""
+    content = make_waybill()[0]
+    return settled(client, tenant, content, lambda d: d["document_type"] == "other", "other")
+
+
+def settled(
+    client: Client, tenant: str, content: bytes, fits: Callable[[Any], bool], kind: str
+) -> str:
+    """İşi bitmiş ve `fits` koşuluna uyan belge; uydukça yeniden kullanılır."""
+    key = f"{kind} {tenant}"
+    for _ in range(3):
+        if key not in client.results:
+            response = client.upload(client.session(tenant), content, tenant=tenant)
+            client.results[key] = response.json()["document_id"]
+        path = f"/v1/documents/{client.results[key]}"
+        for _ in range(200):
+            document = client.call("GET", path, client.session(tenant)).json()
+            if document["status"] not in {"queued", "processing"}:
+                break
+            time.sleep(0.2)
+        if fits(document) and document["latest_job"]["attempt"] < 8:
+            return client.results[key]
+        del client.results[key]
+    raise AssertionError("belge istenen duruma gelmedi")
+
+
+def invoice_schema(tenant: str) -> str:
+    return str(demo_id(tenant, "schema", "invoice", "1"))
 
 
 CASES = {
@@ -68,8 +138,21 @@ CASES = {
     ),
     ("GET", "/v1/flows"): Case(200),
     ("GET", "/v1/flows/{flow_id}"): Case(200, target=lambda c, t: str(demo_id(t, "flow"))),
+    ("POST", "/v1/flows"): Case(
+        201, body=lambda: {"name": "Sınama", "active_schema_version_id": invoice_schema(A)}
+    ),
+    ("PATCH", "/v1/flows/{flow_id}"): Case(
+        200, body={"name": "Alış faturaları"}, target=lambda c, t: str(demo_id(t, "flow"))
+    ),
+    ("GET", "/v1/schemas"): Case(200),
+    ("POST", "/v1/schemas"): Case(201, body=schema_draft),
+    ("POST", "/v1/schemas/{schema_version_id}/publish"): Case(200, target=draft),
     ("PATCH", "/v1/reviews/{document_id}"): Case(
         200, body=SAME, target=lambda c, t: c.processed(t)
+    ),
+    ("POST", "/v1/documents/{document_id}/retry"): Case(202, target=failed),
+    ("POST", "/v1/reviews/{document_id}/confirm-type"): Case(
+        202, body={"expected_revision": 1}, target=other_type
     ),
     ("GET", "/v1/reviews/{document_id}/changes"): Case(200, target=lambda c, t: c.processed(t)),
     ("GET", "/v1/tenant/settings"): Case(200),
@@ -96,7 +179,11 @@ def run(
     if case.upload:
         return client.upload(headers, tenant=tenant)
     target = "" if case.target is None else case.target(client, tenant)
-    return client.call(method, fill(template, target), headers, case.body)
+    return client.call(method, fill(template, target), headers, body_of(case))
+
+
+def body_of(case: Case) -> Any:
+    return case.body() if callable(case.body) else case.body
 
 
 def fill(template: str, identifier: str) -> str:
@@ -171,7 +258,7 @@ def test_other_tenants_records_are_hidden(client: Client, key: tuple[str, str]) 
         for headers in credentials:
             assert code(run(client, key, headers, tenant=B)) == (404, "NOT_FOUND")
             assert run(client, key, headers, tenant=A).status_code == CASES[key].success
-            random = client.call(key[0], fill(key[1], str(uuid4())), headers, CASES[key].body)
+            random = client.call(key[0], fill(key[1], str(uuid4())), headers, body_of(CASES[key]))
             assert code(random) == (404, "NOT_FOUND")
     elif CASES[key].upload:
         for headers in credentials:

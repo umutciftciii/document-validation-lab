@@ -44,6 +44,13 @@ VALIDATOR_REASONS = frozenset(
 )
 
 
+def rules_for(document_type: str) -> frozenset[str]:
+    """Şemanın isteyebileceği kurallar."""
+    return frozenset(
+        {*CHECKED, *BY_TYPE.get(document_type, {}), *CODES_BY_TYPE.get(document_type, {})}
+    )
+
+
 def has_format(value: str | int | bool, value_type: ValueType) -> bool:
     match value_type:
         case "boolean":

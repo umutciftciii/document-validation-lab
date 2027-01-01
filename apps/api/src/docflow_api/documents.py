@@ -35,6 +35,8 @@ MAX_FILE_BYTES = 15 * 1024 * 1024
 # Dosyanın yanındaki alan ve multipart sınırları için pay.
 MAX_BODY_BYTES = MAX_FILE_BYTES + 64 * 1024
 UPLOADS_PER_MINUTE = 120
+# Bir belge için en çok kaç kez iş açılacağı.
+MAX_ATTEMPTS = 10
 ENDPOINT = "POST /v1/documents"
 SIGNATURES = {
     b"%PDF-": "application/pdf",
@@ -195,6 +197,63 @@ def check_flow_and_rate(connection: Connection, flow_id: UUID) -> None:
         )
 
 
+def enqueue(
+    connection: Connection,
+    tenant_id: UUID,
+    accepted: DocumentAccepted,
+    attempt: int,
+    *,
+    type_confirmed: bool,
+) -> None:
+    connection.execute(
+        "INSERT INTO processing_job (id, tenant_id, document_id, attempt, type_confirmed)"
+        " VALUES (%s, %s, %s, %s, %s)",
+        [accepted.job_id, tenant_id, accepted.document_id, attempt, type_confirmed],
+    )
+    connection.execute(
+        "INSERT INTO outbox_event (tenant_id, topic, payload) VALUES (%s, 'job.queued', %s)",
+        [tenant_id, Jsonb({"job_id": str(accepted.job_id)})],
+    )
+
+
+def enqueue_again(
+    connection: Connection, principal: Principal, document_id: UUID, *, type_confirmed: bool
+) -> DocumentAccepted:
+    """Belgeyi yeniden sıraya koyar. Belge satırı çağıranda kilitlidir.
+
+    Kişinin tür hakkındaki kararı sonraki denemelerde de geçerlidir.
+    """
+    last = connection.execute(
+        "SELECT attempt, type_confirmed FROM processing_job WHERE document_id = %s"
+        " ORDER BY attempt DESC LIMIT 1",
+        [document_id],
+    ).fetchone()
+    if last is None:
+        raise RuntimeError("belgenin işi yok")
+    attempt = last[0] + 1
+    if attempt > MAX_ATTEMPTS:
+        raise ApiError(409, "INVALID_STATE", "Belge için deneme hakkı kalmadı.")
+    accepted = DocumentAccepted(document_id=document_id, job_id=uuid4())
+    confirmed = type_confirmed or last[1]
+    enqueue(connection, principal.tenant_id, accepted, attempt, type_confirmed=confirmed)
+    connection.execute(
+        "UPDATE document SET status = 'queued', updated_at = now() WHERE id = %s", [document_id]
+    )
+    return accepted
+
+
+def lock_document(connection: Connection, document_id: UUID) -> DocumentStatus:
+    """Aynı belgeye eşzamanlı istekler burada sıraya girer."""
+    require_document(connection, document_id)
+    row = connection.execute(
+        "SELECT status FROM document WHERE id = %s FOR UPDATE", [document_id]
+    ).fetchone()
+    if row is None:
+        raise not_found()
+    status: DocumentStatus = row[0]
+    return status
+
+
 def record(
     principal: Principal, upload: Upload, key: str, accepted: DocumentAccepted, object_key: str
 ) -> DocumentAccepted | None:
@@ -242,15 +301,7 @@ def record(
                 upload.flow_id,
             ],
         )
-        connection.execute(
-            "INSERT INTO processing_job (id, tenant_id, document_id, attempt)"
-            " VALUES (%s, %s, %s, 1)",
-            [accepted.job_id, principal.tenant_id, accepted.document_id],
-        )
-        connection.execute(
-            "INSERT INTO outbox_event (tenant_id, topic, payload) VALUES (%s, 'job.queued', %s)",
-            [principal.tenant_id, Jsonb({"job_id": str(accepted.job_id)})],
-        )
+        enqueue(connection, principal.tenant_id, accepted, 1, type_confirmed=False)
         principal.audit(
             connection,
             "document.created",
@@ -366,3 +417,13 @@ def require_document(connection: Connection, document_id: UUID) -> Document:
 def get_document(document_id: UUID, principal: Reader) -> Document:
     with principal.transaction() as connection:
         return require_document(connection, document_id)
+
+
+@router.post("/{document_id}/retry", status_code=202)
+def retry_document(document_id: UUID, principal: Writer) -> DocumentAccepted:
+    with principal.transaction() as connection:
+        if lock_document(connection, document_id) != "failed":
+            raise ApiError(409, "INVALID_STATE", "Yalnızca işlenemeyen belge yeniden denenir.")
+        accepted = enqueue_again(connection, principal, document_id, type_confirmed=False)
+        principal.audit(connection, "document.retried", "document", document_id, {})
+    return accepted

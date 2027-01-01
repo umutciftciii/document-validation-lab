@@ -11,10 +11,16 @@ from docflow_validation.basic import VALIDATOR_REASONS, BasicValidator
 from fastapi import APIRouter, Depends
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field
 
 from docflow_api.access import Access, Connection, Principal
 from docflow_api.corrections import Edit, ReviewRequest, correct
-from docflow_api.documents import require_document
+from docflow_api.documents import (
+    DocumentAccepted,
+    enqueue_again,
+    lock_document,
+    require_document,
+)
 from docflow_api.errors import ApiError
 from docflow_api.pagination import Item, Page, PageRequest, page_sql
 from docflow_api.results import ExtractionResult, Latest, as_result, latest_revision, read_fields
@@ -30,6 +36,12 @@ COLUMNS = "id, revision, path, old_value, new_value, actor_type, actor_id, reaso
 OF_DOCUMENT = "document_id = %(document)s"
 VALIDATOR = BasicValidator()
 DECISIONS = {"approve": "approved", "reject": "rejected"}
+
+
+class TypeConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: int = Field(ge=1, strict=True)
 
 
 class ReviewChange(Item):
@@ -48,24 +60,7 @@ def review_document(
     document_id: UUID, body: ReviewRequest, principal: Reviewer
 ) -> ExtractionResult:
     with principal.transaction() as connection:
-        require_document(connection, document_id)
-        # Aynı belgeye eşzamanlı istekler burada sıraya girer.
-        locked = connection.execute(
-            "SELECT status FROM document WHERE id = %s FOR UPDATE", [document_id]
-        ).fetchone()
-        status = None if locked is None else locked[0]
-        if status in {"queued", "processing", "failed"}:
-            raise ApiError(409, "RESULT_NOT_READY", "Belgenin sonucu yok; durumuna bakın.")
-        last = latest_revision(connection, document_id)
-        if last.revision != body.expected_revision:
-            raise ApiError(
-                409,
-                "REVISION_CONFLICT",
-                "Belge bu arada değişti; son hâline bakın.",
-                {"revision": last.revision},
-            )
-        if status != "needs_review":
-            raise ApiError(409, "INVALID_STATE", "Belge hakkında karar verilmiş.")
+        last = open_for_review(connection, document_id, body.expected_revision)
         if body.action != "reject" and not last.supported:
             raise ApiError(409, "INVALID_STATE", "Desteklenmeyen belge yalnızca reddedilebilir.")
         edits = _save(connection, principal, last, body)
@@ -79,6 +74,44 @@ def review_document(
             {"revision": last.revision + bool(edits), "changes": len(edits)},
         )
         return as_result(connection, latest_revision(connection, document_id))
+
+
+@router.post("/confirm-type", status_code=202)
+def confirm_document_type(
+    document_id: UUID, body: TypeConfirmation, principal: Reviewer
+) -> DocumentAccepted:
+    """Başka tür sayılan belgeyi, kişinin kararıyla Flow'un türünde yeniden işler."""
+    with principal.transaction() as connection:
+        last = open_for_review(connection, document_id, body.expected_revision)
+        if last.supported:
+            raise ApiError(409, "INVALID_STATE", "Belge zaten Flow'un türünde işlendi.")
+        accepted = enqueue_again(connection, principal, document_id, type_confirmed=True)
+        principal.audit(
+            connection,
+            "document.type_confirmed",
+            "document",
+            document_id,
+            {"revision": last.revision},
+        )
+    return accepted
+
+
+def open_for_review(connection: Connection, document_id: UUID, expected_revision: int) -> Latest:
+    """Belgeyi kilitler; kişinin gördüğü sonuç son sonuç değilse veya karar verilmişse reddeder."""
+    status = lock_document(connection, document_id)
+    if status in {"queued", "processing", "failed"}:
+        raise ApiError(409, "RESULT_NOT_READY", "Belgenin sonucu yok; durumuna bakın.")
+    last = latest_revision(connection, document_id)
+    if last.revision != expected_revision:
+        raise ApiError(
+            409,
+            "REVISION_CONFLICT",
+            "Belge bu arada değişti; son hâline bakın.",
+            {"revision": last.revision},
+        )
+    if status != "needs_review":
+        raise ApiError(409, "INVALID_STATE", "Belge hakkında karar verilmiş.")
+    return last
 
 
 def _save(

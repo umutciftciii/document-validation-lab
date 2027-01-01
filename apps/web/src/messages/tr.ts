@@ -120,6 +120,8 @@ export const tr = {
     reject: "Reddet",
     cancel: "Vazgeç",
     approveAnyway: "Yine de onayla",
+    processAnyway: "Yine de işle",
+    wrongType: "Belge aslında Flow'un türündeyse yeniden işletin. Alanlar okunur ve sonuç yine incelemenize gelir.",
     openWarnings: "Bu uyarılar giderilmedi. Belgeyi kontrol ettiyseniz onaylayabilirsiniz.",
     final: "Karar geri alınamaz.",
     approveReason: "Açıklama (isteğe bağlı)",

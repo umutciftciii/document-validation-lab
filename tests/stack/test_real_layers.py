@@ -5,12 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
+from docflow_core.seed import demo_id
 
 from tests.samples.generate import MIME, generate
 from tests.samples.others import make_waybill
 
-from .client import Client
+from .client import A, Client
 from .conftest import Stack
+from .test_flows import ORIGINAL, WAYBILL, named, publish
 from .test_processing import Admin, extraction, finished, flat, get, job_row, upload
 
 pytestmark = pytest.mark.stack
@@ -81,6 +83,30 @@ def test_document_that_only_mentions_an_invoice_is_not_extracted(
         "REVIEW_REQUIRED_BY_POLICY",
         "UNSUPPORTED_DOCUMENT_TYPE",
     ]
+    path = f"/v1/reviews/{document}/confirm-type"
+    response = client.call("POST", path, client.session(A), {"expected_revision": 1})
+    assert response.status_code == 202
+    body = finished(client, document, READY)  # kişi isterse yine de işlenir
+    assert (body["status"], body["document_type"], body["revision"]) == (
+        "needs_review",
+        "invoice",
+        2,
+    )
+
+
+def test_schema_added_later_reads_its_own_document_type(client: Client, admin: Admin) -> None:
+    """Faturaya özel kod olmadan: irsaliye şeması eklenir ve irsaliye okunur."""
+    flow = f"/v1/flows/{demo_id(A, 'flow')}"
+    schema = publish(client, named(WAYBILL))
+    for version in (schema, ORIGINAL):
+        body = {"active_schema_version_id": version}
+        assert client.call("PATCH", flow, client.session(A), body).status_code == 200
+        if version == schema:
+            document = upload(client, make_waybill()[0])
+            assert finished(client, document, READY)["document_type"] == "waybill"
+    cells = flat(get(client, document, "result").json())
+    assert cells["waybill_number"]["value"] == "SYN-IRS-0001"
+    assert cells["shipped_at"]["value"] is None  # belgede tarih yok
 
 
 def plain(value: object, kind: str) -> object:
