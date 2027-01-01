@@ -100,6 +100,39 @@ def test_line_items_must_add_up_to_the_subtotal() -> None:
     assert check(("600.00", "300.00")) == {"LINE_ITEMS_MISMATCH"}
 
 
+def marked(*rows: tuple[str | None, str | None, str | None]) -> list[tuple[int, str]]:
+    names = ("quantity", "unit_price", "line_total")
+    lines = [{n: value(text) for n, text in zip(names, row, strict=True)} for row in rows]
+    fields = {name: value(text) for name, text in (RIGHT | {"subtotal": None}).items()}
+    result = BasicValidator().validate(
+        Extraction(fields=fields, tables={"line_items": lines}), INVOICE
+    )
+    return [
+        (index, name)
+        for index, row in enumerate(result.tables["line_items"])
+        for name, cell in row.items()
+        if "LINE_ITEMS_MISMATCH" in cell.codes
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rows", "cells"),
+    [
+        ([("2", "10.00", "20.00"), (None, "10.00", "30.00")], [(1, "quantity")]),
+        ([("2", None, "20.00"), ("3", "10.00", "30.00")], [(0, "unit_price")]),
+        ([("2", "10.00", "30.00")], [(0, "quantity")]),
+        ([("2", "10.00", "18.00")], []),  # iskonto
+        ([("2", None, "20.00"), ("3", None, "30.00")], []),  # sütun basılmamış
+        ([("1000", "0.33", "333.33")], []),  # birim fiyat yuvarlanmış
+        ([("0.5", "1E+3", "500.00")], []),
+    ],
+)
+def test_odd_cell_of_a_line_is_marked(
+    rows: list[tuple[str | None, str | None, str | None]], cells: list[tuple[int, str]]
+) -> None:
+    assert marked(*rows) == cells
+
+
 def test_rounding_is_tolerated() -> None:
     assert check(("600.01", "400.01"), total="1200.02") == set()
 

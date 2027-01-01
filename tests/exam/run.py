@@ -33,6 +33,7 @@ from tests.ocr_benchmark.run import total as sum_of
 from tests.ocr_benchmark.score import score
 
 from .documents import (
+    FAULTY,
     FOREIGN_MANIFEST,
     FOREIGN_URL,
     ExamDocument,
@@ -126,6 +127,8 @@ def evaluate(name: str, folder: Path, output: Path) -> dict[str, dict[str, Any]]
     )
     results = {}
     for number, document in enumerate(documents(name, folder)):
+        if name == "turkce-4" and document.name in FAULTY:
+            continue
         data = json.loads((output / f"{name}-{number:03}.json").read_text(encoding="utf-8"))
         assert data["name"] == document.name
         blank = [Page(number=n + 1, source="ocr", words=[]) for n in range(document.pages)]

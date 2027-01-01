@@ -74,7 +74,7 @@ def has_format(value: str | int | bool, value_type: ValueType) -> bool:
 
 
 class BasicValidator:
-    version = "rules-3"
+    version = "rules-4"
 
     def validate(
         self,
@@ -113,6 +113,10 @@ class BasicValidator:
             ]
             for name, table in tables.items()
         }
+        for code, verdict in verdicts.items():
+            for table_name, index, column in verdict.cells:
+                row = rows[table_name][index]
+                row[column] = row[column].model_copy(update={"codes": [*row[column].codes, code]})
         found = [cell.codes for cell in fields.values()]
         found += [cell.codes for table in rows.values() for row in table for cell in row.values()]
         if "REQUIRED_FIELD_MISSING" in schema.rules:
