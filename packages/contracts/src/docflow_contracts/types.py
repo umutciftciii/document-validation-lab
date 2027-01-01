@@ -20,6 +20,7 @@ type ReasonCode = Literal[
     "LINE_ITEMS_MISMATCH",
     "TAX_ID_INVALID",
     "QR_MISMATCH",
+    "OWN_TAX_ID_AS_SUPPLIER",
     "UNSUPPORTED_DOCUMENT_TYPE",
     "MOCK_EXTRACTOR",
 ]
@@ -76,10 +77,18 @@ class Word(Contract):
     confidence: Ratio | None = None
 
 
+class Code(Contract):
+    """Karekod. İçeriği metin gibi güvenilmeyen veridir."""
+
+    text: Annotated[str, Field(min_length=1, max_length=4096)]
+    bbox: BBox
+
+
 class Page(Contract):
     number: PageNumber
     source: Literal["text_layer", "ocr"]
     words: list[Word]
+    codes: list[Code] = []
 
 
 class DocumentText(Contract):

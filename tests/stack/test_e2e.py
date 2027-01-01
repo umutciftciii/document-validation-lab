@@ -187,6 +187,27 @@ def test_bad_files_are_explained(page: Page) -> None:
         expect(row(page, name)).to_have_count(0)
 
 
+def test_own_tax_ids_are_saved(page: Page) -> None:
+    page.get_by_role("link", name="Ayarlar").click()
+    box, save = (
+        page.get_by_label("Kendi vergi numaralarınız"),
+        page.get_by_role("button", name="Kaydet"),
+    )
+    box.fill("1234567891")
+    save.click()
+    expect(page.locator(".notice.error")).to_contain_text("Numaralardan biri geçersiz")
+    box.fill("123 456 78 90\n100-000-001-46")
+    save.click()
+    expect(page.get_by_role("status")).to_contain_text("Ayarlar kaydedildi")
+    page.reload()
+    expect(box).to_have_value("1234567890\n10000000146")
+    box.fill("")
+    save.click()
+    expect(page.get_by_role("status")).to_contain_text("Ayarlar kaydedildi")
+    page.reload()
+    expect(box).to_have_value("")
+
+
 def test_lost_response_does_not_duplicate_the_document(
     page: Page, admin: psycopg.Connection[Any]
 ) -> None:

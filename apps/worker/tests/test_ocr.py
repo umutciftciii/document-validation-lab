@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -31,6 +32,8 @@ from PIL import Image
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
+from tests.samples.generate import generate
+
 from .test_isolation import encoded, pages, pdf
 
 SIZE = (300, 400)
@@ -47,8 +50,6 @@ def drawn(draw: Callable[[Canvas], None], rotation: int = 0) -> bytes:
 
 
 def text_layer(content: bytes) -> list[Any]:
-    import json
-
     with TemporaryFile() as file, TemporaryFile() as output:
         file.write(content)
         run_isolated(READ, file, output, 20)
@@ -129,9 +130,14 @@ def test_missing_model_stops_the_worker(tmp_path: Path) -> None:
 
 def test_only_pages_without_text_go_to_ocr(ocr: LocalOcr, monkeypatch: pytest.MonkeyPatch) -> None:
     word = {"text": "a", "bbox": [0, 0, 1, 1]}
+    code = {"text": "k", "bbox": [0, 0, 1, 1]}
     calls = []
 
     def fake(command: tuple[str, ...], _: Any, output: Any, seconds: float) -> dict[str, Any]:
+        if command == local.READ_CODES:
+            output.write(b'[[], [{"text":"k","bbox":[0,0,1,1]}], []]')
+            output.seek(0)
+            return {}
         arguments = command[len(READ) :]
         calls.append((arguments, seconds))
         output.write(b"[[], []]" if arguments else b'[null, [{"text":"a","bbox":[0,0,1,1]}], null]')
@@ -144,7 +150,7 @@ def test_only_pages_without_text_go_to_ocr(ocr: LocalOcr, monkeypatch: pytest.Mo
         {
             "pages": [
                 {"number": 1, "source": "ocr", "words": []},
-                {"number": 2, "source": "text_layer", "words": [word]},
+                {"number": 2, "source": "text_layer", "words": [word], "codes": [code]},
                 {"number": 3, "source": "ocr", "words": []},
             ]
         }
@@ -164,6 +170,60 @@ def test_nonsense_from_the_child_is_rejected(
     monkeypatch.setattr(local, "run_isolated", fake)
     with pytest.raises(DocumentError, match="DOCUMENT_REJECTED"):
         ocr.read(SourceFile(io.BytesIO(), "image/png", b"", 1))
+
+
+# --- Karekod ---
+
+
+def qr_png(text: str, turns: int = 0) -> bytes:
+    import zxingcpp
+
+    code = zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.QRCode)
+    drawn = Image.fromarray(numpy.array(code.to_image(scale=4)))
+    page = Image.new("L", (600, 800), "white")
+    page.paste(drawn, (60, 40))
+    return encoded(page.rotate(90 * turns, expand=True), "PNG")
+
+
+def read_codes(content: bytes) -> Any:
+    with TemporaryFile() as file, TemporaryFile() as output:
+        file.write(content)
+        run_isolated(local.READ_CODES, file, output, 20)
+        return json.load(output)
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2])
+def test_code_is_read_where_it_is_printed(turns: int) -> None:
+    ((code,),) = read_codes(qr_png("şifre: 1", turns))
+    assert code["text"] == "şifre: 1"
+    x0, y0, x1, y1 = code["bbox"]
+    assert 0 <= x0 < x1 <= 1
+    assert 0 <= y0 < y1 <= 1
+    assert (x0 < 0.5, y0 < 0.5) == [(True, True), (True, False), (False, False)][turns]
+
+
+@pytest.mark.parametrize(
+    "name", ["01-klasik-sade", "04-klasik-karekod-farkli", "08-bantli-sade", "05-klasik"]
+)
+def test_codes_of_samples(name: str) -> None:
+    sample = next(sample for sample in generate() if sample.name.startswith(name))
+    found = [json.loads(code["text"]) for page in read_codes(sample.content) for code in page]
+    assert found == ([] if sample.invoice.qr is None else [sample.invoice.qr])
+
+
+def test_unreadable_codes_do_not_stop_the_document(
+    ocr: LocalOcr, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake(command: tuple[str, ...], _: Any, output: Any, __: float) -> dict[str, Any]:
+        if command == local.READ_CODES:
+            raise DocumentError("PROCESSING_TIMEOUT")
+        output.write(b"[[]]")
+        output.seek(0)
+        return {}
+
+    monkeypatch.setattr(local, "run_isolated", fake)
+    (page,) = ocr.read(SourceFile(io.BytesIO(), "image/png", b"", 1)).pages
+    assert page.codes == []
 
 
 # --- Görüntü ve harfler ---

@@ -13,6 +13,7 @@ import { DocumentList, merge } from "./document-list";
 import { DocumentView } from "./document-view";
 import { LoginForm } from "./login-form";
 import { SessionProvider } from "./session";
+import { SettingsForm } from "./settings-form";
 
 type Answer = (init: RequestInit | undefined, url: string) => Response;
 const json = (body: unknown, status = 200, headers = {}) => Response.json(body, { status, headers });
@@ -263,4 +264,46 @@ test("yenileme, sonradan yüklenen eski belgeleri korur", () => {
   expect(merge(listing(["d", "c"], "y"), old).cursor).toBe("x");
   expect(ids(merge(listing(["d"], null), old))).toEqual(["d"]);
   expect(ids(merge(listing(["f", "e"], "y"), old))).toEqual(["f", "e"]);
+});
+
+// --- Ayarlar ---
+
+function showSettings(role: Session["role"] = "owner") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/tenant/settings"] = () => json({ tax_ids: ["1234567890"] });
+  render(
+    <SessionProvider>
+      <SettingsForm />
+    </SessionProvider>,
+  );
+}
+
+test("vergi numaraları sadeleştirilip kaydedilir", async () => {
+  routes["PUT /v1/tenant/settings"] = (init) => json(JSON.parse(String(init?.body)));
+  showSettings();
+  const box = await screen.findByLabelText<HTMLTextAreaElement>(tr.settings.taxIds);
+  await userEvent.type(box, "\n100 000 001 46\n1234567890\n");
+  await userEvent.click(screen.getByRole("button", { name: tr.settings.save }));
+  await screen.findByText(tr.settings.saved);
+  const sent = calls.find(({ key }) => key === "PUT /v1/tenant/settings")?.init;
+  expect(JSON.parse(String(sent?.body))).toEqual({ tax_ids: ["1234567890", "10000000146"] });
+  expect(new Headers(sent?.headers).get("X-CSRF-Token")).toBe("belirtec");
+  expect(box.value).toBe("1234567890\n10000000146");
+});
+
+test("geçersiz numara açıklanır, yazılan silinmez", async () => {
+  routes["PUT /v1/tenant/settings"] = () => error(422, "VALIDATION_FAILED");
+  showSettings();
+  const box = await screen.findByLabelText<HTMLTextAreaElement>(tr.settings.taxIds);
+  await userEvent.type(box, "1");
+  await userEvent.click(screen.getByRole("button", { name: tr.settings.save }));
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.settings.invalid);
+  expect(box.value).toBe("12345678901");
+});
+
+test("yönetici olmayan ayarı değiştiremez", async () => {
+  showSettings("reviewer");
+  const box = await screen.findByLabelText<HTMLTextAreaElement>(tr.settings.taxIds);
+  expect(box.readOnly).toBe(true);
+  expect(screen.queryByRole("button", { name: tr.settings.save })).toBeNull();
 });

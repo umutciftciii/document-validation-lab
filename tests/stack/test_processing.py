@@ -25,7 +25,7 @@ from tests.ocr_benchmark.score import was_read
 from tests.samples.generate import MIME, Sample, generate
 from tests.samples.others import make_waybill
 
-from .client import CONTRACTS, PDF, SPEC, A, Client, assert_matches_contract, code
+from .client import CONTRACTS, PDF, SPEC, A, B, Client, assert_matches_contract, code
 from .client import readable_pdf as pdf
 from .conftest import Stack, eventually
 
@@ -39,7 +39,7 @@ VERSIONS = {
     "ocr": "mock-1",
     "classifier": "mock-1",
     "extractor": "mock-1",
-    "validator": "rules-1",
+    "validator": "rules-3",
 }
 
 
@@ -144,6 +144,25 @@ def test_samples_are_processed(client: Client, admin: Admin) -> None:
 
 
 @pytest.mark.parametrize(
+    ("name", "marked", "checked"),
+    [
+        ("01-klasik-sade", False, True),
+        ("04-klasik-karekod-farkli", True, True),
+        ("03-klasik-iskonto", False, False),
+    ],
+)
+def test_qr_code_is_compared(
+    client: Client, admin: Admin, name: str, marked: bool, checked: bool
+) -> None:
+    sample = next(sample for sample in generate() if sample.name == name)
+    document = upload(client, sample.content)
+    finished(client, document)
+    reasons, raw = extraction(admin, document)
+    assert ("QR_MISMATCH" in reasons) is marked
+    assert ("QR_MISMATCH" not in raw["unchecked_rules"]) is checked
+
+
+@pytest.mark.parametrize(
     ("content", "expected"),
     [
         (PDF, "DOCUMENT_REJECTED"),
@@ -198,6 +217,38 @@ def test_other_document_type_is_not_extracted(client: Client, admin: Admin) -> N
         "REVIEW_REQUIRED_BY_POLICY",
         "UNSUPPORTED_DOCUMENT_TYPE",
     ]
+
+
+def test_our_own_number_as_supplier_is_marked(client: Client, admin: Admin) -> None:
+    """Ayar yalnızca kendi çalışma alanını ve sonra işlenen belgeyi etkiler."""
+    sample = next(s for s in generate() if s.name == "01-klasik-sade")
+    number = sample.fields["supplier_tax_id"].value
+
+    def use(tenant: str, numbers: list[Any]) -> None:
+        path, headers = "/v1/tenant/settings", client.session(tenant)
+        assert client.call("PUT", path, headers, {"tax_ids": numbers}).status_code == 200
+
+    def reasons() -> list[str]:
+        document = upload(client, sample.content, MIME[sample.format])
+        finished(client, document)
+        found: list[str] = extraction(admin, document)[0]
+        return found
+
+    use(A, [])
+    use(B, [number])
+    try:
+        assert "OWN_TAX_ID_AS_SUPPLIER" not in reasons()
+        use(A, [number])
+        assert "OWN_TAX_ID_AS_SUPPLIER" in reasons()
+    finally:
+        use(A, [])
+        use(B, [])
+    rows = admin.execute(
+        "SELECT metadata FROM audit_event WHERE action = 'tenant.settings_updated'"
+        " AND tenant_id = %s ORDER BY created_at DESC LIMIT 2",
+        [demo_id(A)],
+    ).fetchall()
+    assert rows == [({"tax_ids": 0},), ({"tax_ids": 1},)]
 
 
 # --- Sonuç ve sayfa uçları ---

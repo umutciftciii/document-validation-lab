@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from docflow_contracts.types import DocumentText, Evidence, FieldValue, Page, Word
+from docflow_contracts.types import Code, DocumentText, Evidence, FieldValue, Page, Word
 
 from .generate import Sample, generate
 from .layouts import LAYOUTS, Cell
@@ -38,9 +38,12 @@ def text_of(sample: Sample) -> DocumentText:
         if cell.raw is not None and cell.box is not None and cell.page is not None:
             words[cell.page].append(Word(text=cell.raw, bbox=rounded(cell.box)))
     source: Any = "text_layer" if sample.quality is None else "ocr"
-    return DocumentText(
+    text = DocumentText(
         pages=[Page(number=n, source=source, words=found) for n, found in words.items()]
     )
+    if sample.invoice.qr is not None:
+        text.pages[-1].codes.append(Code(text=json.dumps(sample.invoice.qr), bbox=(0, 0, 1, 1)))
+    return text
 
 
 def answer(cell: Cell, text: DocumentText) -> dict[str, Any]:
@@ -64,7 +67,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
     pages, answers = {}, {}
     for sample in generate():
         text = text_of(sample)
-        pages[hashlib.sha256(sample.content).hexdigest()] = text.model_dump(exclude_none=True)
+        pages[hashlib.sha256(sample.content).hexdigest()] = text.model_dump(exclude_defaults=True)
         assert text.digest not in answers
         answers[text.digest] = {
             "schema": ["invoice", 1],
@@ -78,7 +81,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
     content, lines = make_waybill()
     found = [Word(text=t, bbox=rounded(box)) for t, box in lines]
     waybill = DocumentText(pages=[Page(number=1, source="text_layer", words=found)])
-    pages[hashlib.sha256(content).hexdigest()] = waybill.model_dump(exclude_none=True)
+    pages[hashlib.sha256(content).hexdigest()] = waybill.model_dump(exclude_defaults=True)
     return pages, answers
 
 
