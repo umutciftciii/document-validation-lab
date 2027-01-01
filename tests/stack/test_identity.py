@@ -18,7 +18,20 @@ import pytest
 from docflow_core.passwords import hash_password
 from docflow_core.seed import ROLES, demo_id
 
-from .client import KEY_BODY, SPEC, A, B, Client, assert_matches_contract, code, email, reset_limits
+from tests.samples.others import make_waybill
+
+from .client import (
+    KEY_BODY,
+    PDF,
+    SPEC,
+    A,
+    B,
+    Client,
+    assert_matches_contract,
+    code,
+    email,
+    reset_limits,
+)
 from .conftest import Stack
 
 pytestmark = pytest.mark.stack
@@ -74,6 +87,38 @@ def webhook(client: Client, tenant: str) -> str:
     return identifier
 
 
+def failed(client: Client, tenant: str) -> str:
+    """Yeniden denenince yine başarısız olur; deneme hakkı azalınca yenisi yüklenir."""
+    return settled(client, tenant, PDF, lambda d: d["status"] == "failed", "failed")
+
+
+def other_type(client: Client, tenant: str) -> str:
+    """Türü doğrulanınca fatura olur; o zaman yenisi yüklenir."""
+    content = make_waybill()[0]
+    return settled(client, tenant, content, lambda d: d["document_type"] == "other", "other")
+
+
+def settled(
+    client: Client, tenant: str, content: bytes, fits: Callable[[Any], bool], kind: str
+) -> str:
+    """İşi bitmiş ve `fits` koşuluna uyan belge; uydukça yeniden kullanılır."""
+    key = f"{kind} {tenant}"
+    for _ in range(3):
+        if key not in client.results:
+            response = client.upload(client.session(tenant), content, tenant=tenant)
+            client.results[key] = response.json()["document_id"]
+        path = f"/v1/documents/{client.results[key]}"
+        for _ in range(200):
+            document = client.call("GET", path, client.session(tenant)).json()
+            if document["status"] not in {"queued", "processing"}:
+                break
+            time.sleep(0.2)
+        if fits(document) and document["latest_job"]["attempt"] < 8:
+            return client.results[key]
+        del client.results[key]
+    raise AssertionError("belge istenen duruma gelmedi")
+
+
 def invoice_schema(tenant: str) -> str:
     return str(demo_id(tenant, "schema", "invoice", "1"))
 
@@ -104,6 +149,10 @@ CASES = {
     ("POST", "/v1/schemas/{schema_version_id}/publish"): Case(200, target=draft),
     ("PATCH", "/v1/reviews/{document_id}"): Case(
         200, body=SAME, target=lambda c, t: c.processed(t)
+    ),
+    ("POST", "/v1/documents/{document_id}/retry"): Case(202, target=failed),
+    ("POST", "/v1/reviews/{document_id}/confirm-type"): Case(
+        202, body={"expected_revision": 1}, target=other_type
     ),
     ("GET", "/v1/reviews/{document_id}/changes"): Case(200, target=lambda c, t: c.processed(t)),
     ("GET", "/v1/tenant/settings"): Case(200),

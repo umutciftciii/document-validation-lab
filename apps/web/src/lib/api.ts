@@ -90,6 +90,17 @@ export const api = {
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify(body),
     }),
+  confirmType: (id: string, expected_revision: number, csrfToken: string) =>
+    request<DocumentAccepted>(`${reviewPath(id)}/confirm-type`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify({ expected_revision }),
+    }),
+  retry: (id: string, csrfToken: string) =>
+    request<DocumentAccepted>(`${documentPath(id)}/retry`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
   changes: (id: string, cursor: string | null, signal?: AbortSignal) =>
     request<Page<ReviewChange>>(
       `${reviewPath(id)}/changes${cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`}`,

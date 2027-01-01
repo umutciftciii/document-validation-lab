@@ -18,11 +18,13 @@ interface ReviewBarProps {
   saved: boolean;
   onSave: () => void;
   onDiscard: () => void;
+  /** Başka tür sayılan belgeyi Flow'un türünde işletir. */
+  onConfirmType: () => void;
   onDecide: (action: Decision, reason: string) => void;
 }
 
 export function ReviewBar(props: ReviewBarProps) {
-  const { result, pending, busy, saved, onSave, onDiscard, onDecide } = props;
+  const { result, pending, busy, saved, onSave, onDiscard, onConfirmType, onDecide } = props;
   const [asking, setAsking] = useState<Decision | null>(null);
   const [reason, setReason] = useState("");
   const id = useId();
@@ -45,11 +47,20 @@ export function ReviewBar(props: ReviewBarProps) {
   if (asking === null) {
     return (
       <div className="decide">
-        {supported && <span role="status">{saved ? tr.review.saved : tr.review.hint}</span>}
-        {supported && (
-          <button type="button" className="primary" onClick={() => setAsking("approve")}>
-            {tr.review.approve}
-          </button>
+        {supported ? (
+          <>
+            <span role="status">{saved ? tr.review.saved : tr.review.hint}</span>
+            <button type="button" className="primary" onClick={() => setAsking("approve")}>
+              {tr.review.approve}
+            </button>
+          </>
+        ) : (
+          <>
+            <span>{tr.review.wrongType}</span>
+            <button type="button" className="primary" disabled={busy} onClick={onConfirmType}>
+              {tr.review.processAnyway}
+            </button>
+          </>
         )}
         <button type="button" onClick={() => setAsking("reject")}>
           {tr.review.reject}

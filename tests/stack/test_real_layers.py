@@ -83,6 +83,15 @@ def test_document_that_only_mentions_an_invoice_is_not_extracted(
         "REVIEW_REQUIRED_BY_POLICY",
         "UNSUPPORTED_DOCUMENT_TYPE",
     ]
+    path = f"/v1/reviews/{document}/confirm-type"
+    response = client.call("POST", path, client.session(A), {"expected_revision": 1})
+    assert response.status_code == 202
+    body = finished(client, document, READY)  # kişi isterse yine de işlenir
+    assert (body["status"], body["document_type"], body["revision"]) == (
+        "needs_review",
+        "invoice",
+        2,
+    )
 
 
 def test_schema_added_later_reads_its_own_document_type(client: Client, admin: Admin) -> None:

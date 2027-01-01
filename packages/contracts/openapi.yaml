@@ -550,7 +550,10 @@ paths:
       tags: [Documents]
       operationId: retryDocument
       summary: Başarısız belge için yeni deneme aç
-      x-sprint: 2
+      description: |
+        Belge `failed` değilse veya 10 deneme dolduysa 409 `INVALID_STATE` döner.
+      x-sprint: 3
+      x-ready: true
       x-scope: documents:write
       x-roles: [owner, admin, reviewer, developer]
       parameters:
@@ -596,6 +599,40 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ExtractionResult'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/reviews/{document_id}/confirm-type:
+    post:
+      tags: [Reviews]
+      operationId: confirmDocumentType
+      summary: Başka tür sayılan belgeyi Flow'un türünde işle
+      description: |
+        Sonucu `UNSUPPORTED_DOCUMENT_TYPE` olan belge için yeni deneme açar; tür yeniden sorulmaz.
+        Alanlar yeni revizyonda görünür ve belge yine incelemeye düşer. `expected_revision` son
+        revizyondan farklıysa 409 `REVISION_CONFLICT`, belge zaten Flow'un türündeyse veya karar
+        verilmişse 409 `INVALID_STATE` döner.
+      x-sprint: 3
+      x-ready: true
+      x-scope: reviews:write
+      x-roles: [owner, admin, reviewer]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TypeConfirmation'}
+      responses:
+        '202':
+          description: Yeni deneme kuyruğa alındı
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentAccepted'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -1406,6 +1443,12 @@ components:
       description: 'Alan yolu: `total` veya `line_items[0].quantity`'
       pattern: '^[a-z][a-z0-9_]*(\[(0|[1-9][0-9]*)\]\.[a-z][a-z0-9_]*)?$'
       maxLength: 160
+    TypeConfirmation:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      properties:
+        expected_revision: {type: integer, minimum: 1}
     ReviewRequest:
       type: object
       additionalProperties: false
