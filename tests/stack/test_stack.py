@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from typing import Any
 from uuid import uuid4
 
 import psycopg
@@ -81,6 +82,23 @@ def test_application_containers_are_restricted(stack: Stack) -> None:
         assert info["Config"]["User"] not in {"", "0", "root"}
         assert info["HostConfig"]["ReadonlyRootfs"]
         assert info["HostConfig"]["CapDrop"] == ["ALL"]
+
+
+def test_only_webhooks_reach_the_internet(stack: Stack) -> None:
+    def inspect(*command: str) -> Any:
+        return json.loads(subprocess.check_output(["docker", *command]))[0]  # noqa: S603, S607
+
+    def leads_outside(name: str) -> bool:
+        network = inspect("network", "inspect", name)
+        masquerade = network["Options"].get("com.docker.network.bridge.enable_ip_masquerade")
+        return not network["Internal"] and masquerade != "false"
+
+    outside = {
+        c["Service"]
+        for c in stack.containers()
+        if any(map(leads_outside, inspect("inspect", c["ID"])["NetworkSettings"]["Networks"]))
+    }
+    assert outside == {"webhooks"}
 
 
 def test_services_reject_anonymous_access(stack: Stack) -> None:
