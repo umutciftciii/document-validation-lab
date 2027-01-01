@@ -1,13 +1,13 @@
-"""Belge türünden bağımsız kurallar: zorunlu alan, kanıt, biçim.
+"""Her belge türünde geçerli kurallar (zorunlu alan, kanıt, biçim) ve türün kendi kuralları.
 
-Toplam, tevkifat, VKN ve karekod kuralları Sprint 3'tedir (WP-08). O zamana kadar şemanın istediği
-ama bakılmayan kurallar `unchecked_rules` içinde açıkça bildirilir.
+Şemanın istediği ama bakılmayan veya eksik değer yüzünden bakılamayan kurallar `unchecked_rules`
+içinde açıkça bildirilir.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import date
 
 from docflow_contracts.layers import ExtractionInvalid
@@ -22,6 +22,11 @@ from docflow_contracts.types import (
     ValueType,
 )
 
+from docflow_worker.layers.validation import invoice
+from docflow_worker.layers.validation.rules import OwnRule, Rule, Verdict
+
+BY_TYPE: dict[str, dict[ReasonCode, Rule]] = {"invoice": invoice.RULES}
+OWN_BY_TYPE: dict[str, dict[ReasonCode, OwnRule]] = {"invoice": invoice.OWN_RULES}
 CHECKED = ("REQUIRED_FIELD_MISSING", "EVIDENCE_MISSING", "INVALID_FORMAT")
 
 
@@ -48,15 +53,31 @@ def has_format(value: str | int | bool, value_type: ValueType) -> bool:
 
 
 class BasicValidator:
-    version = "basic-1"
+    version = "rules-2"
 
-    def validate(self, extraction: Extraction, schema: DocumentSchema) -> ValidatedExtraction:
+    def validate(
+        self, extraction: Extraction, schema: DocumentSchema, own_ids: Collection[str] = ()
+    ) -> ValidatedExtraction:
         tables = {table.name: table for table in schema.tables}
         if unknown := extraction.tables.keys() - tables.keys():
             raise ExtractionInvalid(f"şemada olmayan tablo sayısı: {len(unknown)}")
         # Doğrulanmadan onay yok: her belgeyi kişi inceler (DEC-14).
         reasons: list[ReasonCode] = ["REVIEW_REQUIRED_BY_POLICY"]
         fields = self._row(extraction.fields, schema.fields, schema.rules)
+        checked = set(CHECKED)
+        verdicts: dict[ReasonCode, Verdict] = {
+            code: rule(extraction)
+            for code, rule in BY_TYPE.get(schema.document_type, {}).items()
+            if code in schema.rules
+        }
+        for code, own_rule in OWN_BY_TYPE.get(schema.document_type, {}).items():
+            verdicts[code] = own_rule(extraction, own_ids)
+        for code, verdict in verdicts.items():
+            if verdict.checked:
+                checked.add(code)
+            if verdict.field in fields:
+                cell = fields[verdict.field]
+                fields[verdict.field] = cell.model_copy(update={"codes": [*cell.codes, code]})
         rows = {
             name: [
                 self._row(row, table.columns, schema.rules)
@@ -78,7 +99,7 @@ class BasicValidator:
             fields=fields,
             tables=rows,
             reasons=reasons,
-            unchecked_rules=[rule for rule in schema.rules if rule not in CHECKED],
+            unchecked_rules=[rule for rule in schema.rules if rule not in checked],
         )
 
     def _row(

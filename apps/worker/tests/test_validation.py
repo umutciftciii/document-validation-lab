@@ -1,0 +1,145 @@
+"""Faturaya özel kurallar (WP-08): hatayı yakalar, doğru faturayı işaretlemez, tahmin yürütmez."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from docflow_contracts.types import (
+    DocumentSchema,
+    Extraction,
+    FieldValue,
+    MissingReason,
+    ValidatedExtraction,
+)
+from docflow_worker.layers.validation.basic import BasicValidator
+
+from tests.samples.generate import Sample, generate
+
+CONTRACTS = Path(__file__).resolve().parents[3] / "packages" / "contracts"
+INVOICE = DocumentSchema.model_validate_json(
+    (CONTRACTS / "schemas" / "invoice.v1.json").read_text(encoding="utf-8")
+)
+RULES = {"TAX_ID_INVALID", "TOTAL_MISMATCH", "PAYABLE_MISMATCH", "LINE_ITEMS_MISMATCH"}
+RIGHT = {
+    "supplier_tax_id": "1234567890",
+    "subtotal": "1000.00",
+    "tax_total": "200.00",
+    "total": "1200.00",
+    "payable_total": "1200.00",
+}
+
+
+def value(text: str | None, reason: MissingReason = "not_found") -> FieldValue:
+    return FieldValue.missing(reason) if text is None else FieldValue(value=text)
+
+
+def check(lines: tuple[str | None, ...] = ("600.00", "400.00"), **changes: str | None) -> set[str]:
+    return codes(validate(lines, **changes))
+
+
+def validate(lines: tuple[str | None, ...], **changes: str | None) -> ValidatedExtraction:
+    fields = {name: value(text) for name, text in (RIGHT | changes).items()}
+    rows = [{"line_total": value(line)} for line in lines]
+    return BasicValidator().validate(
+        Extraction(fields=fields, tables={"line_items": rows}), INVOICE
+    )
+
+
+def codes(result: ValidatedExtraction) -> set[str]:
+    return {str(code) for code in result.reasons} & RULES
+
+
+@pytest.mark.parametrize("sample", list(generate()), ids=lambda s: s.name)
+def test_samples_get_exactly_the_planned_reasons(sample: Sample) -> None:
+    expected = sample.expected()
+    fields = {k: value(c["value"], c["missing_reason"]) for k, c in expected["fields"].items()}
+    rows = [
+        {k: value(c["value"], c["missing_reason"]) for k, c in row.items()}
+        for row in expected["tables"]["line_items"]
+    ]
+    result = BasicValidator().validate(
+        Extraction(fields=fields, tables={"line_items": rows}), INVOICE
+    )
+    assert codes(result) == {*expected["reasons"]} & RULES
+    assert "QR_MISMATCH" in result.unchecked_rules
+
+
+def test_right_invoice_passes_every_rule() -> None:
+    result = validate(("600.00", "400.00"))
+    assert codes(result) == set()
+    assert result.unchecked_rules == ["QR_MISMATCH"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "code", "field"),
+    [
+        ({"total": "1200.03", "payable_total": "1200.03"}, "TOTAL_MISMATCH", "total"),
+        ({"payable_total": "1100.00"}, "PAYABLE_MISMATCH", "payable_total"),
+        ({"supplier_tax_id": "1234567891"}, "TAX_ID_INVALID", "supplier_tax_id"),
+    ],
+)
+def test_broken_rule_marks_the_field(changes: dict[str, str], code: str, field: str) -> None:
+    result = validate(("600.00", "400.00"), **changes)
+    assert codes(result) == {code}
+    assert code in result.fields[field].codes
+    assert result.fields[field].field.value == changes.get(field)  # değer düzeltilmez
+
+
+def test_line_items_must_add_up_to_the_subtotal() -> None:
+    assert check(("600.00", "300.00")) == {"LINE_ITEMS_MISMATCH"}
+
+
+def test_rounding_is_tolerated() -> None:
+    assert check(("600.01", "400.01"), total="1200.02") == set()
+
+
+def test_withholding_lowers_only_the_payable_total() -> None:
+    """T15: tevkifatlı faturada ödenecek tutar küçüktür ve uyuşmazlık değildir."""
+    assert check(withholding_total="180.00", payable_total="1020.00") == set()
+    assert check(withholding_total="180.00") == {"PAYABLE_MISMATCH"}
+
+
+@pytest.mark.parametrize("amount", [None, "bin", "NaN", "Infinity"])
+def test_rule_without_its_values_is_reported_as_unchecked(amount: str | None) -> None:
+    result = validate(("600.00", "400.00"), subtotal=amount)
+    assert codes(result) == set()
+    assert {"TOTAL_MISMATCH", "LINE_ITEMS_MISMATCH"} <= {*result.unchecked_rules}
+    assert "LINE_ITEMS_MISMATCH" in validate(("600.00", None)).unchecked_rules
+    assert "LINE_ITEMS_MISMATCH" in validate(()).unchecked_rules
+
+
+@pytest.mark.parametrize(
+    ("number", "valid"),
+    [
+        ("1234567890", True),  # VKN
+        ("1234567809", False),
+        ("10000000146", True),  # TCKN
+        ("10000000147", False),
+        ("01234567890", False),  # TCKN 0 ile başlamaz
+        ("DE123456789", True),  # kuralı bilinmez, bakılmaz
+        ("Hayaltepe", False),
+    ],
+)
+def test_tax_id(number: str, valid: bool) -> None:
+    assert check(supplier_tax_id=number) == (set() if valid else {"TAX_ID_INVALID"})
+
+
+def test_foreign_tax_id_is_not_called_checked() -> None:
+    result = validate(("600.00", "400.00"), supplier_tax_id="DE123456789")
+    assert "TAX_ID_INVALID" in result.unchecked_rules
+
+
+@pytest.mark.parametrize(
+    ("number", "marked"), [("1234567890", True), ("123 456 78 90", True), ("0000696379", False)]
+)
+def test_our_own_number_cannot_be_the_supplier(number: str, marked: bool) -> None:
+    extraction = Extraction(fields={"supplier_tax_id": value(number)}, tables={})
+    result = BasicValidator().validate(extraction, INVOICE, {"1234567890", "10000000146"})
+    found = "OWN_TAX_ID_AS_SUPPLIER" in result.fields["supplier_tax_id"].codes
+    assert found is marked
+    assert ("OWN_TAX_ID_AS_SUPPLIER" in result.reasons) is marked
+
+
+def test_without_own_numbers_nobody_is_marked() -> None:
+    assert "OWN_TAX_ID_AS_SUPPLIER" not in validate(("600.00", "400.00")).reasons

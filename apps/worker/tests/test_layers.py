@@ -92,7 +92,8 @@ def test_boundary_check_catches_a_violation(tmp_path: Path) -> None:
 
 def test_invoice_knowledge_stays_out_of_generic_layers() -> None:
     names = {f.name for f in INVOICE.fields} - {"currency"}
-    for path in [*(LAYERS / "validation").glob("*.py"), LAYERS.parent / "pipeline.py"]:
+    generic = [p for p in (LAYERS / "validation").glob("*.py") if p.name != "invoice.py"]
+    for path in [*generic, LAYERS.parent / "pipeline.py"]:
         text = path.read_text(encoding="utf-8")
         assert not [name for name in names if name in text], path
 

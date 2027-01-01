@@ -82,6 +82,7 @@ function Header({ session }: { session: Session }) {
       <span className="user">
         {session.user.email} · {tr.role[session.role]}
       </span>
+      <Link href="/ayarlar">{tr.settings.title}</Link>
       {failure !== null && <span role="alert">{failure}</span>}
       <button type="button" className="quiet" onClick={signOut}>
         {tr.actions.signOut}

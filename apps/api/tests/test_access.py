@@ -10,10 +10,11 @@ import pytest
 import yaml
 from docflow_api.access import Access, ApiScope, Role
 from docflow_api.main import create_app
+from docflow_api.tenant import TenantSettings
 from docflow_core.settings import Settings
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 SPEC: dict[str, Any] = yaml.safe_load(
     (Path(__file__).parents[3] / "packages/contracts/openapi.yaml").read_text(encoding="utf-8")
@@ -51,7 +52,7 @@ def test_routes_and_access_rules_match_contract() -> None:
         else Access(operation["x-scope"], frozenset(operation["x-roles"]))
         for path, item in SPEC["paths"].items()
         for method, operation in item.items()
-        if operation["x-sprint"] <= CURRENT_SPRINT
+        if operation["x-sprint"] <= CURRENT_SPRINT or operation.get("x-ready")
     }
     assert implemented() == expected
 
@@ -122,3 +123,23 @@ def test_unexpected_error_hides_details() -> None:
     assert (response.status_code, response.json()["code"]) == (500, "INTERNAL_ERROR")
     assert response.json()["request_id"] == response.headers["X-Request-Id"] != ""
     assert "gizli" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("numbers", "valid"),
+    [
+        ([], True),
+        (["1234567890", "10000000146", "DE123456789"], True),
+        (["1234567891"], False),  # denetim hanesi tutmuyor
+        (["1234567890", "1234567890"], False),
+        (["123 456 78 90"], False),
+        (["1234"], False),
+        ([f"DE{n:09}" for n in range(21)], False),
+    ],
+)
+def test_own_tax_ids(numbers: list[str], valid: bool) -> None:
+    if valid:
+        assert TenantSettings(tax_ids=numbers).tax_ids == numbers
+    else:
+        with pytest.raises(ValidationError):
+            TenantSettings(tax_ids=numbers)

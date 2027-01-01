@@ -50,12 +50,14 @@ CASES = {
     ),
     ("GET", "/v1/flows"): Case(200),
     ("GET", "/v1/flows/{flow_id}"): Case(200, target=lambda c, t: str(demo_id(t, "flow"))),
+    ("GET", "/v1/tenant/settings"): Case(200),
+    ("PUT", "/v1/tenant/settings"): Case(200, body={"tax_ids": ["1234567890"]}),
 }
 OPERATIONS = {
     (method.upper(), path): operation
     for path, item in SPEC["paths"].items()
     for method, operation in item.items()
-    if operation["x-sprint"] <= 1 and operation.get("security") != []
+    if (operation["x-sprint"] <= 1 or operation.get("x-ready")) and operation.get("security") != []
 }
 every_operation = pytest.mark.parametrize("key", OPERATIONS, ids=lambda k: f"{k[0]} {k[1]}")
 
