@@ -198,7 +198,12 @@ def test_unknown_document_has_reasons_instead_of_values(client: Client, admin: A
     assert len(fields) == 10
     assert set(fields.values()) == {(None, "extraction_failed", None, None)}
     reasons, raw = extraction(admin, document)
-    assert reasons == ["REVIEW_REQUIRED_BY_POLICY", "REQUIRED_FIELD_MISSING", "MOCK_EXTRACTOR"]
+    assert reasons == [
+        "REVIEW_REQUIRED_BY_POLICY",
+        "REQUIRED_FIELD_MISSING",
+        "MOCK_EXTRACTOR",
+        "DOCUMENT_TYPE_UNCERTAIN",
+    ]
     assert "TOTAL_MISMATCH" in raw["unchecked_rules"]
     usage = admin.execute(
         "SELECT pages, ocr_backend, extractor_backend FROM usage_event WHERE document_id = %s",

@@ -22,6 +22,7 @@ type ReasonCode = Literal[
     "QR_MISMATCH",
     "OWN_TAX_ID_AS_SUPPLIER",
     "UNSUPPORTED_DOCUMENT_TYPE",
+    "DOCUMENT_TYPE_UNCERTAIN",
     "MOCK_EXTRACTOR",
 ]
 type Name = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=64)]
