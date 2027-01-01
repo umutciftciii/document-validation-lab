@@ -19,6 +19,7 @@ from typing import Any
 
 import pypdfium2
 from docflow_contracts.types import DocumentSchema, DocumentText
+from docflow_worker import model_service
 from docflow_worker.layers.extraction import nuextract
 from docflow_worker.layers.extraction.hybrid import layout_text, prompt_text
 from docflow_worker.layers.extraction.invoice import NEIGHBOURS
@@ -87,7 +88,7 @@ def request(
         page = prompt_text(text, schema) if sees == "hibrit" else layout_text(Reading(text))
         document = [{"type": "text", "text": page}]
     if style == "nuextract":
-        return nuextract.request(document, schema)
+        return model_service.request(document, nuextract.template(schema))
     system = {"role": "system", "content": INSTRUCTION + descriptions(schema)}
     return {
         "messages": [system, {"role": "user", "content": document}],

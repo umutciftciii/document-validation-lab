@@ -1,0 +1,438 @@
+{
+  "documents": [
+    {
+      "file": "d00.pdf",
+      "sha256": "7ef8c34e35aff5419151209ffb9a0b391696cba14b13c9e421a3091b6a1b3961",
+      "quality": null,
+      "kind": "irsaliye",
+      "pages": 1
+    },
+    {
+      "file": "d01.pdf",
+      "sha256": "8696712a1a80335678c07f985294ac7f263c412b9b4ef9db698b1af82f53f772",
+      "quality": "tarama",
+      "kind": "sipariş",
+      "pages": 1
+    },
+    {
+      "file": "d02.jpg",
+      "sha256": "518dc05f573878f6aed96921c6d14695a0873641c15d141167037c87f162cc55",
+      "quality": "foto",
+      "kind": "teklif",
+      "pages": 1
+    },
+    {
+      "file": "d03.pdf",
+      "sha256": "657173d74198b5c8e6481b4dd318711fdc8353b3a8ede0115469a16f121dda72",
+      "quality": null,
+      "kind": "proforma",
+      "pages": 1
+    },
+    {
+      "file": "d04.png",
+      "sha256": "fc6f103e0a911fc7334030a02dafd5355572983c255712554d1000144543768d",
+      "quality": "temiz",
+      "kind": "ekstre",
+      "pages": 1
+    },
+    {
+      "file": "d05.pdf",
+      "sha256": "4309e8c0b9b15bad14fff8408f18face76d79eee9386a35c608576fcff242c5f",
+      "quality": null,
+      "kind": "serbest meslek",
+      "pages": 1
+    },
+    {
+      "file": "d06.pdf",
+      "sha256": "62b8151956167a18ad5ab20983d5e9111899c1d2a7280057cf1d7c27e64afa40",
+      "quality": "tarama",
+      "kind": "gider pusulası",
+      "pages": 1
+    },
+    {
+      "file": "d07.jpg",
+      "sha256": "5e431ca7e25c0f351ea23f658672835b1235d6de6048bd00667b8048915218a5",
+      "quality": "foto",
+      "kind": "tutanak",
+      "pages": 1
+    },
+    {
+      "file": "d08.pdf",
+      "sha256": "a188230d3693eb235c66c894be24322e05b1901b46a247457fb4370e6ef31e32",
+      "quality": null,
+      "kind": "poliçe",
+      "pages": 1
+    },
+    {
+      "file": "d09.png",
+      "sha256": "bb4ebd7a338cf11ba22ff3197ba26420adee033c0f715c4185506a29025b0d62",
+      "quality": "temiz",
+      "kind": "yazı",
+      "pages": 1
+    },
+    {
+      "file": "d10.pdf",
+      "sha256": "94a9d1a27f23ce44ab2e5e20d4c61e63452c7d1b6a0108e5cb606867915937a4",
+      "quality": null,
+      "kind": "alacak dekontu",
+      "pages": 1
+    },
+    {
+      "file": "d11.pdf",
+      "sha256": "cba644f0f24341c68d9e7e3beec3f75a75ffb8186803c4dfbeb28ee9c60431ed",
+      "quality": "tarama",
+      "kind": "quotation",
+      "pages": 1
+    },
+    {
+      "file": "d12.jpg",
+      "sha256": "161976444aafe4f31db7a88cdb132821f2f64ed1e47f1ec2f9adec0ee8904a42",
+      "quality": "foto",
+      "kind": "receipt",
+      "pages": 1
+    },
+    {
+      "file": "d13.pdf",
+      "sha256": "dc11b48a8e4d54e08e9e43869f893a30bdaad03866c0a144e89f7cd6635d2408",
+      "quality": null,
+      "kind": "agreement",
+      "pages": 1
+    },
+    {
+      "file": "d14.png",
+      "sha256": "bddde4c04219be624ff79492e4385dde4bc93ab6a693555bcae77d82f32e2195",
+      "quality": "temiz",
+      "kind": "irsaliye",
+      "pages": 1
+    },
+    {
+      "file": "d15.pdf",
+      "sha256": "36f7846f47c987c0d1b083f1253fb676564ec0de600b6fdc75f43bfbdbe7c378",
+      "quality": null,
+      "kind": "sipariş",
+      "pages": 1
+    },
+    {
+      "file": "d16.pdf",
+      "sha256": "3971d2b9fcf409a253d8bd6bd3639b95e657bf4fc8f0914b73791b7cee5016bd",
+      "quality": "tarama",
+      "kind": "teklif",
+      "pages": 1
+    },
+    {
+      "file": "d17.jpg",
+      "sha256": "2039201a6b84b664a87779b1aa334ec5f568592508555fdbd8ce75e50b6aa475",
+      "quality": "foto",
+      "kind": "proforma",
+      "pages": 1
+    },
+    {
+      "file": "d18.pdf",
+      "sha256": "2aa0197c96ca7539496ff75ef6f92ec7712cf448373dddaf087006e4e40eec7c",
+      "quality": null,
+      "kind": "ekstre",
+      "pages": 1
+    },
+    {
+      "file": "d19.png",
+      "sha256": "437dddbe225adbf899f33d53a9dd19ad6793d7e983eb4eba9e99786b5050f9cf",
+      "quality": "temiz",
+      "kind": "serbest meslek",
+      "pages": 1
+    },
+    {
+      "file": "d20.pdf",
+      "sha256": "1aedaeb5f38a0c524867128a62f29bde84c02dd21382891fe256f16e335b8292",
+      "quality": null,
+      "kind": "gider pusulası",
+      "pages": 1
+    },
+    {
+      "file": "d21.pdf",
+      "sha256": "3b1e7ce1818503720a8005192eb8e1ce51d0a50393e289238b546f2e56ba2a06",
+      "quality": "tarama",
+      "kind": "tutanak",
+      "pages": 1
+    },
+    {
+      "file": "d22.jpg",
+      "sha256": "906b81bd29344c49cb6329eef15818a67144a18a224148eed0876251a86c6fbf",
+      "quality": "foto",
+      "kind": "poliçe",
+      "pages": 1
+    },
+    {
+      "file": "d23.pdf",
+      "sha256": "e2cf3524aa24dee9f88862434849cb4fad623f5a992ecc5e34e59e04505e8d0f",
+      "quality": null,
+      "kind": "yazı",
+      "pages": 1
+    },
+    {
+      "file": "d24.png",
+      "sha256": "46d39f3d7f7e0ae7921706c52cab2f37f170200502ab13881a9c3b590b4d4c9e",
+      "quality": "temiz",
+      "kind": "alacak dekontu",
+      "pages": 1
+    },
+    {
+      "file": "d25.pdf",
+      "sha256": "16d101ff7922a15738e685c4396e664e43a580448e1e1b25e38ab9f3d026cfc2",
+      "quality": null,
+      "kind": "quotation",
+      "pages": 1
+    },
+    {
+      "file": "d26.pdf",
+      "sha256": "6b78299781cb65cfe7c359cbab6a4ff818b798c00d06c50788cec931a77e8a5e",
+      "quality": "tarama",
+      "kind": "receipt",
+      "pages": 1
+    },
+    {
+      "file": "d27.jpg",
+      "sha256": "b03f42a3d6746bfc8eb88f306e91531de3e0c11dceb6e43b52fb21d5d5e3346f",
+      "quality": "foto",
+      "kind": "agreement",
+      "pages": 1
+    },
+    {
+      "file": "d28.pdf",
+      "sha256": "5df8639be6f45343619eafd8dcb56d4543d801b5c479c8468554f8ba4354472e",
+      "quality": null,
+      "kind": "irsaliye",
+      "pages": 1
+    },
+    {
+      "file": "d29.png",
+      "sha256": "6ef18cf10597b8767fac5879d4eeb7347d5e2ddea4765ce2be57d954253cf3c5",
+      "quality": "temiz",
+      "kind": "sipariş",
+      "pages": 1
+    },
+    {
+      "file": "d30.pdf",
+      "sha256": "64ec1c5556af138837d4eae8ede1221131ebae4b87bdf1d3d84223068e2c5525",
+      "quality": null,
+      "kind": "teklif",
+      "pages": 1
+    },
+    {
+      "file": "d31.pdf",
+      "sha256": "f7cb1521fb7e3a041d03387181f8b7155a735017d686c5a63879d553527bb24c",
+      "quality": "tarama",
+      "kind": "proforma",
+      "pages": 1
+    },
+    {
+      "file": "d32.jpg",
+      "sha256": "9dc7d680ec93cfaefe7a6da680a8bff406de906ee7662ff17ad423b0fc1b16cd",
+      "quality": "foto",
+      "kind": "ekstre",
+      "pages": 1
+    },
+    {
+      "file": "d33.pdf",
+      "sha256": "2155075a0526fe60de9e40e4b4a4822cda673558252a566b706055a034e5054f",
+      "quality": null,
+      "kind": "serbest meslek",
+      "pages": 1
+    },
+    {
+      "file": "d34.png",
+      "sha256": "51d12c7fca4811539e1782b330ed69eca597b7723fcfac01267ae42df4a4eb45",
+      "quality": "temiz",
+      "kind": "gider pusulası",
+      "pages": 1
+    },
+    {
+      "file": "d35.pdf",
+      "sha256": "7159714a0b083c5d1897771afe75186361c645d33a8e9a638f9c47ef33d697b9",
+      "quality": null,
+      "kind": "tutanak",
+      "pages": 1
+    },
+    {
+      "file": "d36.pdf",
+      "sha256": "a7f6ee2c1878764997acc73e0d8c956181b65a556f5dbd325ff672dd1e38c2cb",
+      "quality": "tarama",
+      "kind": "poliçe",
+      "pages": 1
+    },
+    {
+      "file": "d37.jpg",
+      "sha256": "c89fb3ee42163eca6c599a33d8507c22bbbc5f51d0a769c07f86320156aa5258",
+      "quality": "foto",
+      "kind": "yazı",
+      "pages": 1
+    },
+    {
+      "file": "d38.pdf",
+      "sha256": "708b8124736e1900b681d97f798e444b445e84f9769aad0d8a5f5c69eaefae37",
+      "quality": null,
+      "kind": "alacak dekontu",
+      "pages": 1
+    },
+    {
+      "file": "d39.png",
+      "sha256": "a665f918f8e1f92225a029dc9952c9517f8b5b6e0bceb0727a4e6314b033bf20",
+      "quality": "temiz",
+      "kind": "quotation",
+      "pages": 1
+    },
+    {
+      "file": "d40.pdf",
+      "sha256": "daeb341c90d4dda5cdf7479ef9b0cc94a4e810b0665b8c7726feeb915801a5d7",
+      "quality": null,
+      "kind": "receipt",
+      "pages": 1
+    },
+    {
+      "file": "d41.pdf",
+      "sha256": "958dcae6edc1ba2cebc3ba70c88ac409495d88e6550568d7f53cc360f5f7512e",
+      "quality": "tarama",
+      "kind": "agreement",
+      "pages": 1
+    },
+    {
+      "file": "f00.pdf",
+      "sha256": "7beaee77f571d73368953bedd2b419a830e705255868ae664bc07e207bb2f48e",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f01.pdf",
+      "sha256": "957dd41a63289ebcc0b8d0fca25179a0c44e9bb1aecc8a42b338f3ea9e37e357",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f02.jpg",
+      "sha256": "66732b11e28fe65bec39be78d926ac4d87307651e7992f43a79a727a3077becb",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f03.pdf",
+      "sha256": "40376a38de218cff75cbfe9984ca5a27e890a5066178162e4184a4e275add28e",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f04.png",
+      "sha256": "146bcccf9d5e4cca5d8f0d3cbb0afbf2bca45b397c5bf2284a234c70c6321bee",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f05.pdf",
+      "sha256": "d20de3cdf7a3bbbe37492597bd3817c6078c2d494926634a5cf56f1adbf98fa2",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f06.pdf",
+      "sha256": "ae2deb91cf49ca14fc0fc2c93ba14550af181a61aacc71a4a82b8ec72310f742",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f07.jpg",
+      "sha256": "2a30ac00c0b135c0cdd619e9c738a845cfbfacfe11ca1a46b0233c3ce5bb86a4",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f08.pdf",
+      "sha256": "8a47d708fb0bd22fc8da41c85089f99566cee95d2ab98acf7d06929922db7293",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f09.png",
+      "sha256": "498f722a56742bcaaa5998bd21450c6ead3e0321312da2c0ee36074432610787",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f10.pdf",
+      "sha256": "e334243c45fe5d657a5888b1c20d604a0ed99c587882c8fc329d46fe5acd1fe5",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f11.pdf",
+      "sha256": "6d218d43a54ead8b235061da1b8c1bb008a138815cc0b122ad6709a6c5107877",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f12.jpg",
+      "sha256": "2451c8045c3a21f9e780eb3b7cf9d55338bdfebe7e7ff11df5b7563c9bcefa79",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f13.pdf",
+      "sha256": "6d8bda0a9edb51f468202781fd9b95c6e2bf3e807c5dac2ea05326826b86f1ae",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f14.png",
+      "sha256": "dff477e7c293b739d1e6678a9cc27cd814182ff8a1523c07d9d827f12885f6c8",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f15.pdf",
+      "sha256": "e1ed2337b2d14c1a4e53caeb28f0d006ce37f8a7efed1ae7f751b5fdac562c8b",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f16.pdf",
+      "sha256": "55b7eb3a71346f06cd547e5229eeffe06cadb5ee4a2e1df53641b616e8008db5",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f17.jpg",
+      "sha256": "8180b26eae43f2130843ada46df6cddf2d49a07dc1ffd4187fc7eb8817916afa",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f18.pdf",
+      "sha256": "30b09a38a8317da415db7092e12124c3240cb61bf09557a7ef61692a1ba72523",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f19.png",
+      "sha256": "b8ba079ab3acaf57164ba9616b5579f0428181ce6c47d4f512c3ff818c6d63b6",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    }
+  ]
+}

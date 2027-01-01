@@ -71,8 +71,9 @@ def violations(package: Path, allowed: tuple[str, ...]) -> list[str]:
 def test_layers_know_only_the_contracts() -> None:
     """ADR-010. Katman başka katmanı, depoyu, veritabanını veya kuyruğu içe aktaramaz."""
     packages = {p.name for p in LAYERS.iterdir() if (p / "__init__.py").exists()}
-    # Güvenilmeyen dosyayı açmanın ortak yolu; katman bilgisi taşımaz.
-    isolation = [f"docflow_worker.{name}" for name in ("errors", "inspect_file", "isolation")]
+    # Güvenilmeyen dosyayı açmanın ve modele sormanın ortak yolu; katman bilgisi taşımaz.
+    shared = ("errors", "inspect_file", "isolation", "model_service")
+    isolation = [f"docflow_worker.{name}" for name in shared]
     assert packages == {"ocr", "classification", "extraction"}
     for name in packages:
         own = f"docflow_worker.layers.{name}"

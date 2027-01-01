@@ -3,53 +3,19 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Thread
-from typing import Any
 
 import pytest
 from docflow_contracts.layers import ExtractionInvalid, LayerUnavailable
 from docflow_contracts.types import DocumentText, Page
 from docflow_worker.layers.extraction.local import LocalExtractor
 
+from .conftest import Model
 from .test_extraction import ANSWER, SCHEMA, read
 
 
-class Model:
-    """Verilen yanıtı döndüren ve soruları saklayan yerel sunucu."""
-
-    def __init__(self) -> None:
-        self.status = 200
-        self.content = json.dumps(ANSWER)
-        self.finish = "stop"
-        self.asked: list[dict[str, Any]] = []
-        model = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                size = int(self.headers["Content-Length"])
-                model.asked.append(json.loads(self.rfile.read(size)))
-                choice = {"message": {"content": model.content}, "finish_reason": model.finish}
-                body = json.dumps({"choices": [choice]}).encode()
-                self.send_response(model.status)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *_: object) -> None: ...
-
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-
-@pytest.fixture
-def model() -> Iterator[Model]:
-    fake = Model()
-    Thread(target=fake.server.serve_forever, daemon=True).start()
-    yield fake
-    fake.server.shutdown()
-    fake.server.server_close()
+@pytest.fixture(autouse=True)
+def extraction_answer(model: Model) -> None:
+    model.content = json.dumps(ANSWER)
 
 
 def test_answer_is_tied_to_the_document(model: Model) -> None:
