@@ -15,10 +15,20 @@ Public CI'a aktarım kuralı PDF taşımaz; bu yüzden belgeler depoya konmaz. `
 3. Açıldıktan sonra sonuca bakılarak kural, istem veya eşik değiştirilirse set artık sınav seti değildir; yeni set gerekir.
 4. Çıkarıcı kodu, istemi ve testleri bu klasördeki etiketlerden alıntı yapmaz.
 
+**Durum:** İki set 01.01.2027'de S2-5'te açıldı (docs/11). Bundan sonra yalnızca geliştirme seti olarak kullanılabilir.
+
 ## Ölçüt
 - **Tam doğru belge:** Bütün alanlar ve bütün kalemler doğru, fazla kalem yok, belgede olmayan değer boş. Tek harf hatası belgeyi düşürür.
 - **Alanları tam doğru belge:** Aynısı, kalemler hariç.
 - Yanlış dolu ve uydurma değerler ayrıca sayılır.
+
+## Çalıştırma
+```
+make exam-engines
+uv run python -m tests.exam.run answer --set turkce --ocr-models modeller/models
+uv run python -m tests.exam.run report --sets turkce
+```
+Yabancı set public CI'daki `Sprint exam` iş akışında parçalara bölünür (`--shard i/n`). Ürünün okuyucusu, çıkarıcısı ve model imajı kullanılır; ayarları aynıdır.
 
 ## Kapsam kararı (sonuç görülmeden)
 Yabancı setteki 181 belgeden 14'ü ölçülmez: 10 alacak dekontu, 2 hesap özeti, 2 çoklu fatura dosyası; ürün şeması bunları kapsamıyor. El yazısı (8 belge) ayrı satırda raporlanır. Bu sette vergi numarası, tevkifat, ödenecek tutar, miktar ve birim fiyat cevabı yoktur.

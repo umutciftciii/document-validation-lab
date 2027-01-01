@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: ocr-benchmark smoke help setup lint typecheck test build secrets audit security check format up down stack-test samples
+.PHONY: exam-engines ocr-benchmark smoke help setup lint typecheck test build secrets audit security check format up down stack-test samples
 
 help: ## Komutları listele
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-14s %s\n", $$1, $$2}'
@@ -42,6 +42,12 @@ ocr-benchmark: ## Yerel OCR karşılaştırması; rapor ocr-sonuc/ klasörüne y
 	docker build --file tests/ocr_benchmark/Dockerfile --tag docflow-ocr-benchmark .
 	mkdir -p ocr-sonuc
 	docker run --rm --network none --volume "$(CURDIR)/ocr-sonuc:/out" docflow-ocr-benchmark --output /out
+
+exam-engines: ## Sınav için ürünün okuma modellerini ve model servisini hazırla (tests/exam)
+	docker build --file infra/docker/python.Dockerfile --target models --output modeller .
+	docker compose build model
+	docker run --detach --rm --name docflow-exam-model --publish 127.0.0.1:8080:8080 \
+		--memory 6g --env LLAMA_ARG_THREADS=4 docflow-model
 
 samples: ## Cevabı bilinen 30 sentetik faturayı samples/ klasörüne üret
 	uv run python -m tests.samples.generate samples
