@@ -221,7 +221,7 @@ export const tr = {
     INVALID_FORMAT: "Değerin biçimi geçersiz.",
     TOTAL_MISMATCH: "Ara toplam ile vergi, genel toplamı vermiyor.",
     PAYABLE_MISMATCH: "Ödenecek tutar toplamla uyuşmuyor.",
-    LINE_ITEMS_MISMATCH: "Kalemlerin toplamı ara toplamla uyuşmuyor.",
+    LINE_ITEMS_MISMATCH: "Kalemler kendi içinde veya ara toplamla uyuşmuyor; miktar, birim fiyat ve tutarları denetleyin.",
     TAX_ID_INVALID: "Vergi numarası geçersiz.",
     QR_MISMATCH: "Karekod ile belgedeki değer farklı.",
     OWN_TAX_ID_AS_SUPPLIER: "Satıcı olarak sizin vergi numaranız okundu; alıcı ile satıcı karışmış olabilir.",

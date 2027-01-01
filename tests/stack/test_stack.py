@@ -13,7 +13,7 @@ import redis
 from docflow_core.queue import make_broker, send
 from docflow_core.storage import make_client
 
-from .conftest import SECRETS, Stack, eventually
+from .conftest import PROJECT, SECRETS, Stack, eventually
 
 pytestmark = pytest.mark.stack
 
@@ -34,6 +34,11 @@ SERVICES = {
 
 def valkey(stack: Stack) -> redis.Redis:
     return redis.Redis.from_url(stack.settings.queue_url.get_secret_value(), decode_responses=True)
+
+
+def docker(*args: str) -> str:
+    command = ["docker", *args]
+    return subprocess.run(command, capture_output=True, check=True, text=True).stdout.strip()  # noqa: S603
 
 
 def send_probe(stack: Stack) -> str:
@@ -188,6 +193,40 @@ def test_outage_is_reported_and_recovers(
     key = send_probe(stack)
     with valkey(stack) as client:
         eventually(lambda: client.get(key) == "done")
+
+
+def test_unresponsive_dns_does_not_hang_requests(stack: Stack) -> None:
+    """Durmuş servisin adı dış DNS'e sorulur; o DNS susarsa istek asılı kalmamalıdır."""
+    api = json.loads(stack.compose("config", "--format", "json"))["services"]["api"]
+    image = docker("inspect", stack.compose("ps", "-q", "api").strip(), "--format", "{{.Image}}")
+    network = f"{PROJECT}_backend"
+    listen = (
+        "import socket, time; s = socket.socket(type=socket.SOCK_DGRAM); "
+        "s.bind(('', 53)); print('hazir', flush=True); time.sleep(300)"
+    )
+    resolve = (
+        "import socket, time; t = time.monotonic()\n"
+        "try: socket.getaddrinfo('durmus-servis', 1)\n"
+        "except socket.gaierror as e: print(e.errno == socket.EAI_AGAIN, time.monotonic() - t)"
+    )
+    python = ("--network", network, "--entrypoint", "python")
+    silent = docker("run", "-d", "--rm", "--user", "0", *python, image, "-c", listen)
+    try:
+        eventually(lambda: "hazir" in docker("logs", silent))
+        address = docker(
+            "inspect",
+            silent,
+            "--format",
+            "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+        )
+        options = [f"--dns-opt={option}" for option in api["dns_opt"]]
+        options += [f"--dns-search={domain}" for domain in api["dns_search"]]
+        output = docker("run", "--rm", "--dns", address, *options, *python, image, "-c", resolve)
+    finally:
+        docker("rm", "-f", silent)
+    unanswered, seconds = output.split()
+    assert unanswered == "True"
+    assert float(seconds) < 2
 
 
 def test_logs_contain_no_secrets(stack: Stack) -> None:
