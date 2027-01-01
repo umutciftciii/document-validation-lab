@@ -32,6 +32,7 @@ SECRETS = (
     "DOCFLOW_DISPATCHER_PASSWORD",
     "DOCFLOW_DEMO_PASSWORD",
     "DOCFLOW_WEBHOOK_KEY",
+    "DOCFLOW_WEB_KEY",
     "VALKEY_PASSWORD",
     "S3_ACCESS_KEY",
     "S3_SECRET_KEY",
@@ -62,6 +63,8 @@ class Stack:
         # Akış testleri belgenin içeriğine bakmaz; gerçek katmanlar test_real_layers.py'dedir.
         layers = ("OCR", "CLASSIFIER", "EXTRACTOR")
         self.values |= {f"DOCFLOW_{layer}_BACKEND": "mock" for layer in layers}
+        # Testler web arayüzüne, önündeki kenar vekili gibi bağlanır.
+        self.values["DOCFLOW_TRUSTED_PROXIES"] = "1"
         self.settings = Settings(
             database_url=SecretStr(self.database_url("docflow_app", "DOCFLOW_APP_PASSWORD")),
             queue_url=SecretStr(

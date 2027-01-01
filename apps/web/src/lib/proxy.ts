@@ -3,7 +3,7 @@ import type { ErrorBody } from "@/lib/contract";
 /**
  * Tarayıcı API'ye aynı kaynaktan ulaşır: çerez üçüncü tarafa düşmez, CORS açılmaz.
  * Yalnızca aşağıdaki başlıklar geçer. İstemcinin gönderdiği X-Forwarded-For özellikle geçmez;
- * giriş sınırlayıcısı ona güvenseydi sınır aşılabilirdi.
+ * giriş sınırlayıcısı ona güvenseydi sınır aşılabilirdi. Adres ayrı başlıkta ve anahtarla gider.
  */
 const REQUEST_HEADERS = ["accept", "content-type", "cookie", "idempotency-key", "x-csrf-token"];
 const RESPONSE_HEADERS = [
@@ -15,12 +15,36 @@ const RESPONSE_HEADERS = [
   "x-request-id",
 ];
 
-export async function forward(request: Request, apiUrl: string): Promise<Response> {
+export interface Edge {
+  /** API ile paylaşılan anahtar. */
+  key: string;
+  /** Web arayüzünün önündeki vekil sayısı. */
+  trustedProxies: number;
+}
+
+/**
+ * Her vekil kendi gördüğü adresi listenin sonuna ekler; sondan `trustedProxies` kadarı bizimdir,
+ * öncesini istemci uydurmuş olabilir. Vekil yoksa liste bütünüyle istemcinindir.
+ */
+export function clientAddress(forwardedFor: string | null, trustedProxies: number): string | null {
+  if (forwardedFor === null || !(trustedProxies > 0)) return null;
+  return forwardedFor.split(",").at(-trustedProxies)?.trim() || null;
+}
+
+export async function forward(request: Request, apiUrl: string, edge?: Edge): Promise<Response> {
   const { pathname, search } = new URL(request.url);
   const headers = new Headers();
   for (const name of REQUEST_HEADERS) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
+  }
+  const address = clientAddress(
+    request.headers.get("x-forwarded-for"),
+    edge?.trustedProxies ?? 0,
+  );
+  if (edge?.key && address !== null) {
+    headers.set("x-docflow-client-address", address);
+    headers.set("x-docflow-web-key", edge.key);
   }
   let response: Response;
   try {
