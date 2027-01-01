@@ -208,5 +208,5 @@ def get_document_page(
     return Response(
         content.getvalue(),
         media_type="image/png",
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        headers={"Cache-Control": "private, no-store"},
     )
