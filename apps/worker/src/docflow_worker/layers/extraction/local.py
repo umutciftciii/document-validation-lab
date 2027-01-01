@@ -23,7 +23,7 @@ SECONDS = 420
 
 
 class LocalExtractor:
-    version = "nuextract3-q4-hybrid-1"
+    version = "nuextract3-q4-hybrid-2"
 
     def __init__(self, url: str, seconds: float = SECONDS) -> None:
         self._url = f"{url.rstrip('/')}/v1/chat/completions"
