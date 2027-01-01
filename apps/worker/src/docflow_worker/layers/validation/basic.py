@@ -1,7 +1,7 @@
-"""Belge türünden bağımsız kurallar: zorunlu alan, kanıt, biçim.
+"""Her belge türünde geçerli kurallar (zorunlu alan, kanıt, biçim) ve türün kendi kuralları.
 
-Toplam, tevkifat, VKN ve karekod kuralları Sprint 3'tedir (WP-08). O zamana kadar şemanın istediği
-ama bakılmayan kurallar `unchecked_rules` içinde açıkça bildirilir.
+Şemanın istediği ama bakılmayan veya eksik değer yüzünden bakılamayan kurallar `unchecked_rules`
+içinde açıkça bildirilir.
 """
 
 from __future__ import annotations
@@ -22,6 +22,10 @@ from docflow_contracts.types import (
     ValueType,
 )
 
+from docflow_worker.layers.validation import invoice
+from docflow_worker.layers.validation.rules import Rule
+
+BY_TYPE: dict[str, dict[ReasonCode, Rule]] = {"invoice": invoice.RULES}
 CHECKED = ("REQUIRED_FIELD_MISSING", "EVIDENCE_MISSING", "INVALID_FORMAT")
 
 
@@ -48,7 +52,7 @@ def has_format(value: str | int | bool, value_type: ValueType) -> bool:
 
 
 class BasicValidator:
-    version = "basic-1"
+    version = "rules-1"
 
     def validate(self, extraction: Extraction, schema: DocumentSchema) -> ValidatedExtraction:
         tables = {table.name: table for table in schema.tables}
@@ -57,6 +61,16 @@ class BasicValidator:
         # Doğrulanmadan onay yok: her belgeyi kişi inceler (DEC-14).
         reasons: list[ReasonCode] = ["REVIEW_REQUIRED_BY_POLICY"]
         fields = self._row(extraction.fields, schema.fields, schema.rules)
+        checked = set(CHECKED)
+        for code, rule in BY_TYPE.get(schema.document_type, {}).items():
+            if code not in schema.rules:
+                continue
+            verdict = rule(extraction)
+            if verdict.checked:
+                checked.add(code)
+            if verdict.field in fields:
+                cell = fields[verdict.field]
+                fields[verdict.field] = cell.model_copy(update={"codes": [*cell.codes, code]})
         rows = {
             name: [
                 self._row(row, table.columns, schema.rules)
@@ -78,7 +92,7 @@ class BasicValidator:
             fields=fields,
             tables=rows,
             reasons=reasons,
-            unchecked_rules=[rule for rule in schema.rules if rule not in CHECKED],
+            unchecked_rules=[rule for rule in schema.rules if rule not in checked],
         )
 
     def _row(
