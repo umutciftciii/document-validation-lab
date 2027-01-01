@@ -9,6 +9,10 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
+  # Durmuş servisin adı dış DNS'e sorulur. O DNS yanıt vermezse bağlantı zaman aşımları işlemez ve
+  # istek 10 saniyeyi aşan süre asılı kalır; sorgu bir kez ve en çok 1 saniye denenir.
+  dns_search: ["."]
+  dns_opt: ["timeout:1", "attempts:1"]
 
 x-app-env: &app-env
   DOCFLOW_DATABASE_URL: postgresql://docflow_app:${DOCFLOW_APP_PASSWORD:?make up ile .env oluşturun}@postgres:5432/docflow
