@@ -132,6 +132,7 @@ CASES = {
     ("GET", "/v1/documents"): Case(200),
     ("POST", "/v1/documents"): Case(202, upload=True),
     ("GET", "/v1/documents/{document_id}"): Case(200, target=lambda c, t: c.document(t)),
+    ("DELETE", "/v1/documents/{document_id}"): Case(202, target=lambda c, t: c.document(t)),
     ("GET", "/v1/documents/{document_id}/result"): Case(200, target=lambda c, t: c.processed(t)),
     ("GET", "/v1/documents/{document_id}/pages/{page}"): Case(
         200, target=lambda c, t: c.processed(t)

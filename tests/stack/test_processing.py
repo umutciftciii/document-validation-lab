@@ -352,10 +352,10 @@ def test_results_before_and_without_success(client: Client, stack: Stack, admin:
     finally:
         stack.compose("start", "worker")
     finished(client, waiting)
-    for change in ("deleted_at = now()", "deleted_at = NULL, expires_at = now()"):
-        admin.execute(f"UPDATE document SET {change} WHERE id = %s", [waiting])  # noqa: S608
+    for document, change in ((waiting, "deleted_at"), (failed, "expires_at")):
+        admin.execute(f"UPDATE document SET {change} = now() WHERE id = %s", [document])  # noqa: S608
         for path in ("result", "pages/1"):
-            assert code(get(client, waiting, path)) == (410, "DOCUMENT_GONE")
+            assert code(get(client, document, path)) == (410, "DOCUMENT_GONE")
 
 
 # --- Kayıp ve tekrar ---

@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
-from docflow_api.access import EVERYONE, Access, Connection, Principal
+from docflow_api.access import EVERYONE, MANAGERS, Access, Connection, Principal
 from docflow_api.errors import ApiError, invalid, not_found, unavailable
 from docflow_api.pagination import Item, Page, PageRequest, page_sql
 
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/documents")
 Reader = Annotated[Principal, Depends(Access("documents:read", EVERYONE))]
 Writer = Annotated[Principal, Depends(Access("documents:write", EVERYONE - {"viewer"}))]
+Remover = Annotated[Principal, Depends(Access("documents:write", MANAGERS))]
 
 MAX_FILE_BYTES = 15 * 1024 * 1024
 # Dosyanın yanındaki alan ve multipart sınırları için pay.
@@ -393,6 +394,10 @@ def list_documents(
     return page.page(rows)
 
 
+def gone() -> ApiError:
+    return ApiError(410, "DOCUMENT_GONE", "Belge silindi veya saklama süresi doldu.")
+
+
 def require_document(connection: Connection, document_id: UUID) -> Document:
     """Belgeye bağlı her uç buradan geçer: yok veya başkasının ise 404, silinmişse 410."""
     state = connection.execute(
@@ -402,7 +407,7 @@ def require_document(connection: Connection, document_id: UUID) -> Document:
     if state is None:
         raise not_found()
     if state[0]:
-        raise ApiError(410, "DOCUMENT_GONE", "Belge silindi veya saklama süresi doldu.")
+        raise gone()
     document = (
         connection.cursor(row_factory=class_row(Document))
         .execute(SELECT + " WHERE id = %s", [document_id])
@@ -427,3 +432,24 @@ def retry_document(document_id: UUID, principal: Writer) -> DocumentAccepted:
         accepted = enqueue_again(connection, principal, document_id, type_confirmed=False)
         principal.audit(connection, "document.retried", "document", document_id, {})
     return accepted
+
+
+@router.delete("/{document_id}", status_code=202)
+def delete_document(document_id: UUID, principal: Remover) -> Response:
+    """Erişim hemen kapanır; dosyaları ve çıkarılan veriyi temizlikçi siler."""
+    with principal.transaction() as connection:
+        require_document(connection, document_id)
+        # Worker da önce işi, sonra belgeyi kilitler. Kilit süresi durur: temizlikçi onu bekler.
+        connection.execute(
+            "UPDATE processing_job SET status = 'cancelled', finished_at = now()"
+            " WHERE document_id = %s AND status IN ('queued', 'running')",
+            [document_id],
+        )
+        deleted = connection.execute(
+            "UPDATE document SET deleted_at = now() WHERE id = %s AND deleted_at IS NULL",
+            [document_id],
+        ).rowcount
+        if not deleted:
+            raise gone()
+        principal.audit(connection, "document.deleted", "document", document_id)
+    return Response(status_code=202)

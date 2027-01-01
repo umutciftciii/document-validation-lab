@@ -477,7 +477,11 @@ paths:
       tags: [Documents]
       operationId: deleteDocument
       summary: Belgeyi ve çıkarılan veriyi sil
-      x-sprint: 3
+      description: |
+        Süren işleme iptal edilir ve belge bundan sonra 410 döner. Dosyalar ile çıkarılan veri
+        ardından kalıcı olarak silinir; geri alınamaz.
+      x-sprint: 4
+      x-ready: true
       x-scope: documents:write
       x-roles: [owner, admin]
       parameters:

@@ -182,7 +182,7 @@ def test_operations_declare_access_rules() -> None:
     for path, method, op in operations():
         where = f"{method.upper()} {path}"
         ids.append(op["operationId"])
-        assert op["x-sprint"] in range(4), where
+        assert op["x-sprint"] in range(5), where
         if op.get("security") == []:
             continue
         assert set(op["x-roles"]) <= roles, where

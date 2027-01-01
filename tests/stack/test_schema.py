@@ -34,7 +34,7 @@ INSERT INTO api_key (tenant_id, name, prefix, secret_hash, scopes)
 INSERT INTO document (id, tenant_id, flow_id, filename, mime_type, byte_size, sha256,
     object_key, expires_at)
   VALUES (%(id)s, %(tenant)s, %(flow)s, 'a.pdf', 'application/pdf', 1, sha256('a'),
-    %(id)s::text, now());
+    %(id)s::text, now() + interval '1 day');
 INSERT INTO processing_job (id, tenant_id, document_id, attempt)
   VALUES (%(id)s, %(tenant)s, %(id)s, 1);
 INSERT INTO extraction (id, tenant_id, document_id, job_id, schema_version_id, revision, status)
@@ -260,6 +260,8 @@ def test_dispatcher_sees_only_queue_data(stack: Stack, documents: dict[UUID, UUI
         connection.execute("SELECT id, tenant_id, next_retry_at FROM webhook_delivery")
         for statement in (
             b"SELECT * FROM document",
+            b"SELECT filename FROM document",
+            b"UPDATE document SET deleted_at = now()",
             b"SELECT endpoint_id FROM webhook_delivery",
             b"UPDATE webhook_delivery SET status = 'dead'",
             b"SELECT value FROM extracted_field",
