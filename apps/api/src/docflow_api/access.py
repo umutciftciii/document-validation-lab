@@ -7,7 +7,7 @@ import hashlib
 import hmac
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -67,6 +67,7 @@ class Principal:
     actor_type: Literal["user", "api_key"]
     actor_id: UUID
     session: SessionInfo | None = None
+    request_id: UUID | None = None
 
     @contextmanager
     def transaction(self) -> Iterator[Connection]:
@@ -120,8 +121,11 @@ class Access:
         pool: ConnectionPool[Connection] = request.app.state.pool
         key = request.headers.get("X-API-Key")
         if key is not None and self.scope is not None:
-            return self._api_key(pool, key, self.scope)
-        return self._session(pool, request)
+            principal = self._api_key(pool, key, self.scope)
+        else:
+            principal = self._session(pool, request)
+        request.state.tenant_id = principal.tenant_id  # erişim loguna yazılır
+        return replace(principal, request_id=UUID(request.state.request_id))
 
     def _api_key(self, pool: ConnectionPool[Connection], key: str, scope: str) -> Principal:
         prefix = key.rpartition(".")[0]

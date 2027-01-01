@@ -20,7 +20,7 @@ settings = get_settings()
 configure_logging("worker", settings.log_level)
 logger = logging.getLogger(__name__)
 
-broker = make_broker(settings, Heartbeat(settings))
+broker = make_broker(settings, Heartbeat(settings, "worker"))
 dramatiq.set_broker(broker)
 objects = ObjectStore(settings)
 layers = make_layers(settings)

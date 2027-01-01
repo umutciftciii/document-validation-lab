@@ -19,7 +19,7 @@ from docflow_worker.heartbeat import Heartbeat
 settings = WebhookSettings()
 configure_logging("webhooks", settings.log_level)
 box = SecretBox(settings.webhook_key)
-broker = make_broker(settings, Heartbeat(settings), queue=WEBHOOK_QUEUE)
+broker = make_broker(settings, Heartbeat(settings, "webhooks"), queue=WEBHOOK_QUEUE)
 dramatiq.set_broker(broker)
 
 

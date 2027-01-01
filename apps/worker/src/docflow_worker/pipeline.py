@@ -51,9 +51,16 @@ def process(
 def execute(
     connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: jobs.Job
 ) -> None:
-    extra = {"job_id": str(job.id), "run": job.run}
+    extra = {
+        "job_id": str(job.id),
+        "document_id": str(job.document_id),
+        "tenant_id": str(job.tenant_id),
+        "request_id": str(job.request_id or ""),
+        "run": job.run,
+        "waited_ms": job.waited_ms,
+    }
     try:
-        run(connection, objects, layers, job)
+        stage_ms = run(connection, objects, layers, job)
     except DocumentError as error:
         jobs.fail(connection, job, error.code)
         logger.info("belge işlenemedi", extra=extra | {"error_code": error.code})
@@ -71,7 +78,7 @@ def execute(
             extra=extra | {"error_type": type(error).__name__, "will_retry": again},
         )
     else:
-        logger.info("iş tamamlandı", extra=extra)
+        logger.info("iş tamamlandı", extra=extra | {"stage_ms": stage_ms})
 
 
 def render_pages(objects: ObjectStore, job: jobs.Job, content: BinaryIO) -> int:
@@ -84,7 +91,9 @@ def render_pages(objects: ObjectStore, job: jobs.Job, content: BinaryIO) -> int:
     return len(sizes)
 
 
-def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: jobs.Job) -> None:
+def run(
+    connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: jobs.Job
+) -> dict[str, int]:
     schema_id, schema = jobs.load_schema(connection, job)
     with TemporaryFile() as content:
         jobs.enter_stage(connection, job, "preprocessing", PREPROCESS_SECONDS)
@@ -129,7 +138,7 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
         result = ValidatedExtraction(
             fields={}, tables={}, reasons=["REVIEW_REQUIRED_BY_POLICY", "UNSUPPORTED_DOCUMENT_TYPE"]
         )
-    jobs.succeed(
+    return jobs.succeed(
         connection,
         job,
         jobs.Outcome(page_count, document_type, schema_id, result, codes, layers.versions),

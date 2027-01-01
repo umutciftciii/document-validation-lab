@@ -143,6 +143,44 @@ def test_samples_are_processed(client: Client, admin: Admin) -> None:
         assert stored(admin, document) == expected(sample)
 
 
+def test_upload_is_traced_to_the_worker(client: Client, stack: Stack, admin: Admin) -> None:
+    """Destek, yanıttaki istek kimliğinden işin bütün kayıtlarına ulaşır."""
+    response = client.upload(client.session(A), GOOD)
+    request, document = response.headers["X-Request-Id"], response.json()["document_id"]
+    finished(client, document)
+    entries = [
+        json.loads(line)
+        for line in stack.compose("logs", "--no-log-prefix", "api", "worker").splitlines()
+        if request in line
+    ]
+    by_service = {entry["service"]: entry for entry in entries}
+    assert set(by_service) == {"api", "worker"}
+    assert by_service["api"]["tenant_id"] == str(demo_id(A))
+    done = by_service["worker"]
+    assert (done["message"], done["document_id"]) == ("iş tamamlandı", document)
+    assert done["waited_ms"] >= 0
+    stages = {"preprocessing", "ocr", "classifying", "extracting", "validating"}
+    assert set(done["stage_ms"]) == stages
+    row = admin.execute(
+        "SELECT stage_ms, extract(epoch FROM finished_at - started_at) * 1000"
+        " FROM processing_job WHERE document_id = %s",
+        [document],
+    ).fetchone()
+    assert row is not None
+    assert row[0] == done["stage_ms"]
+    assert 0 < sum(row[0].values()) <= row[1] + 50
+
+
+def test_failed_stage_is_timed(client: Client, admin: Admin) -> None:
+    document = upload(client, GOOD[:300])
+    finished(client, document)
+    row = admin.execute(
+        "SELECT stage_ms FROM processing_job WHERE document_id = %s", [document]
+    ).fetchone()
+    assert row is not None
+    assert set(row[0]) == {"preprocessing"}
+
+
 @pytest.mark.parametrize(
     ("name", "marked", "checked"),
     [
