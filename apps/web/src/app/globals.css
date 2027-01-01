@@ -89,6 +89,31 @@ button.quiet {
   background: none;
   color: var(--accent);
 }
+button.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+button.quiet.danger {
+  border-color: transparent;
+}
+.confirm {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+}
+.confirm p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.expiry {
+  display: block;
+  color: var(--bad);
+}
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;

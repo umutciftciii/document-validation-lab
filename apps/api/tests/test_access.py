@@ -141,7 +141,7 @@ def test_unexpected_error_hides_details() -> None:
 )
 def test_own_tax_ids(numbers: list[str], valid: bool) -> None:
     if valid:
-        assert TenantSettings(tax_ids=numbers).tax_ids == numbers
+        assert TenantSettings(tax_ids=numbers, retention_days=30).tax_ids == numbers
     else:
         with pytest.raises(ValidationError):
-            TenantSettings(tax_ids=numbers)
+            TenantSettings(tax_ids=numbers, retention_days=30)

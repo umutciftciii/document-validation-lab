@@ -37,7 +37,7 @@ export function failureMessage(error: unknown): string {
   return error instanceof ApiFailure ? error.message : tr.error.INTERNAL_ERROR;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function send(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, init);
@@ -51,6 +51,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const retryAfter = Number(response.headers.get("Retry-After")) || null;
     throw new ApiFailure(response.status, code, body?.details ?? {}, retryAfter);
   }
+  return response;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init);
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
@@ -128,6 +133,9 @@ export const api = {
       method: "POST",
       headers: { "X-CSRF-Token": csrfToken },
     }),
+  remove: async (id: string, csrfToken: string) => {
+    await send(documentPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } });
+  },
   changes: (id: string, cursor: string | null, signal?: AbortSignal) =>
     request<Page<ReviewChange>>(
       `${reviewPath(id)}/changes${cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`}`,

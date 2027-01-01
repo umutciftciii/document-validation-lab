@@ -6,12 +6,14 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiFailure, api, documentPath, failureMessage } from "@/lib/api";
 import type { DocumentRecord, ErrorCode, ExtractionResult, ReviewRequest } from "@/lib/contract";
 import { EMPTY, changeCount, firstWrong, rowOf, toRequest } from "@/lib/draft";
+import { expiresSoon } from "@/lib/expiry";
 import { timestamp } from "@/lib/format";
 import { cells } from "@/lib/result";
 import { documentTypeLabel } from "@/messages/schema-labels";
 import { tr } from "@/messages/tr";
 
 import { ChangeHistory } from "./change-history";
+import { DeleteDocument } from "./delete-document";
 import { FieldPanel } from "./field-panel";
 import { Notice } from "./notice";
 import { PageViewer } from "./page-viewer";
@@ -114,7 +116,11 @@ function Details({ document, result, ...actions }: Loaded & Actions) {
             </a>
           </>
         )}
+        <DeleteDocument id={document.id} />
       </div>
+      {expiresSoon(document) && (
+        <Notice kind="info">{tr.deletion.soon(timestamp(document.expires_at))}</Notice>
+      )}
       {isWorking(document) && <Notice kind="info">{tr.document.working}</Notice>}
       {document.status === "failed" && (
         <Failed key={document.latest_job.id} document={document} onReload={actions.onReload} />
