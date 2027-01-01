@@ -7,7 +7,8 @@
   "document_type": "other",
   "schema": {
     "name": "invoice",
-    "version": 1
+    "version": 1,
+    "columns": {}
   },
   "fields": {},
   "tables": {},

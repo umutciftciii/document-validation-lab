@@ -36,9 +36,15 @@ class ExtractedField(BaseModel):
     validation: Validation
 
 
+class Column(BaseModel):
+    name: str
+    value_type: ValueType
+
+
 class SchemaReference(BaseModel):
     name: str
     version: int
+    columns: dict[str, list[Column]]
 
 
 class Versions(BaseModel):
@@ -113,6 +119,11 @@ def as_result(connection: Connection, last: Latest) -> ExtractionResult:
     schema = last.definition
     cells = read_fields(connection, last.id)
     fields, tables = arrange(cells, schema) if last.supported else ({}, {})
+    columns = {
+        table.name: [Column(name=c.name, value_type=c.type) for c in table.columns]
+        for table in schema.tables
+        if table.name in tables
+    }
     return ExtractionResult(
         document_id=last.document_id,
         job_id=last.job_id,
@@ -120,7 +131,7 @@ def as_result(connection: Connection, last: Latest) -> ExtractionResult:
         verified=last.status == "approved",
         revision=last.revision,
         document_type=last.document_type,
-        schema_reference=SchemaReference(name=schema.name, version=schema.version),
+        schema_reference=SchemaReference(name=schema.name, version=schema.version, columns=columns),
         fields=fields,
         tables=tables,
         reasons=last.reasons,
