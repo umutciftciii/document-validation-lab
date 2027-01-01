@@ -60,7 +60,8 @@ class Stack:
         self.values = {name: secrets.token_hex(24) for name in SECRETS}
         self.values |= {name: str(free_port()) for name in PORTS}
         # Akış testleri belgenin içeriğine bakmaz; gerçek katmanlar test_real_layers.py'dedir.
-        self.values |= {"DOCFLOW_OCR_BACKEND": "mock", "DOCFLOW_EXTRACTOR_BACKEND": "mock"}
+        layers = ("OCR", "CLASSIFIER", "EXTRACTOR")
+        self.values |= {f"DOCFLOW_{layer}_BACKEND": "mock" for layer in layers}
         self.settings = Settings(
             database_url=SecretStr(self.database_url("docflow_app", "DOCFLOW_APP_PASSWORD")),
             queue_url=SecretStr(

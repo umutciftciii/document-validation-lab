@@ -9,6 +9,7 @@ from docflow_contracts.layers import ClassifierAdapter, ExtractorAdapter, OcrAda
 from docflow_core.settings import Settings
 from docflow_validation.basic import BasicValidator
 
+from docflow_worker.layers.classification.local import LocalClassifier
 from docflow_worker.layers.classification.mock import MockClassifier
 from docflow_worker.layers.extraction.local import LocalExtractor
 from docflow_worker.layers.extraction.mock import MockExtractor
@@ -19,7 +20,10 @@ OCR: Mapping[str, Callable[[Settings], OcrAdapter]] = {
     "mock": lambda _: MockOcr(),
     "local": lambda settings: LocalOcr(settings.ocr_models, settings.ocr_dpi),
 }
-CLASSIFIERS: Mapping[str, type[ClassifierAdapter]] = {"mock": MockClassifier}
+CLASSIFIERS: Mapping[str, Callable[[Settings], ClassifierAdapter]] = {
+    "mock": lambda _: MockClassifier(),
+    "local": lambda settings: LocalClassifier(settings.model_url),
+}
 EXTRACTORS: Mapping[str, Callable[[Settings], ExtractorAdapter]] = {
     "mock": lambda _: MockExtractor(),
     "local": lambda settings: LocalExtractor(settings.model_url),
@@ -47,7 +51,7 @@ def make_layers(settings: Settings) -> Layers:
     """Bilinmeyen ad worker'ı açılışta durdurur."""
     return Layers(
         OCR[settings.ocr_backend](settings),
-        CLASSIFIERS[settings.classifier_backend](),
+        CLASSIFIERS[settings.classifier_backend](settings),
         EXTRACTORS[settings.extractor_backend](settings),
         BasicValidator(),
     )

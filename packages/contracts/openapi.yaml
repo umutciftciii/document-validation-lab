@@ -1264,6 +1264,7 @@ components:
         - QR_MISMATCH
         - OWN_TAX_ID_AS_SUPPLIER
         - UNSUPPORTED_DOCUMENT_TYPE
+        - DOCUMENT_TYPE_UNCERTAIN
         - MOCK_EXTRACTOR
     ExtractedField:
       type: object
