@@ -13,6 +13,7 @@ import psycopg
 from docflow_contracts.types import DocumentSchema, ValidatedExtraction
 from docflow_core.db import tenant_transaction
 from docflow_core.revisions import Revision, write_revision
+from docflow_core.webhooks import emit
 from psycopg.types.json import Jsonb
 
 type Connection = psycopg.Connection[Any]
@@ -70,7 +71,7 @@ def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
         if runs >= MAX_RUNS:
             # Worker her seferinde öldü; hata yazacak fırsatı olmadı.
             _close(connection, job_id, "failed", "INTERNAL_ERROR")
-            _set_document(connection, document_id, "failed")
+            _finish_document(connection, job, "failed")
             return None
         connection.execute(
             "UPDATE processing_job SET status = 'running', runs = %s, stage = NULL,"
@@ -127,7 +128,7 @@ def succeed(connection: Connection, job: Job, outcome: Outcome) -> None:
             "UPDATE document SET page_count = %s, document_type = %s WHERE id = %s",
             [outcome.page_count, outcome.document_type, job.document_id],
         )
-        _set_document(connection, job.document_id, "needs_review")
+        _finish_document(connection, job, "needs_review")
 
 
 def _write_result(connection: Connection, job: Job, outcome: Outcome) -> None:
@@ -165,7 +166,7 @@ def fail(connection: Connection, job: Job, error_code: str) -> None:
     with tenant_transaction(connection, job.tenant_id):
         _check_lease(connection, job)
         _close(connection, job.id, "failed", error_code)
-        _set_document(connection, job.document_id, "failed")
+        _finish_document(connection, job, "failed")
 
 
 def release(connection: Connection, job: Job, error_code: str) -> bool:
@@ -199,6 +200,11 @@ def _close(connection: Connection, job_id: UUID, status: str, error_code: str | 
         " finished_at = now() WHERE id = %s",
         [status, error_code, job_id],
     )
+
+
+def _finish_document(connection: Connection, job: Job, status: str) -> None:
+    _set_document(connection, job.document_id, status)
+    emit(connection, job.tenant_id, job.document_id, job.id, status)
 
 
 def _set_document(connection: Connection, document_id: UUID, status: str) -> None:

@@ -15,13 +15,14 @@ from docflow_core.health import (
     run_checks,
 )
 from docflow_core.logs import configure_logging
-from docflow_core.settings import Settings, get_settings
+from docflow_core.settings import ApiSettings
 from docflow_core.storage import ObjectStore
+from docflow_core.webhooks import SecretBox
 from fastapi import FastAPI, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-from docflow_api import api_keys, auth, documents, errors, flows, results, reviews, tenant
+from docflow_api import api_keys, auth, documents, errors, flows, results, reviews, tenant, webhooks
 from docflow_api.access_log import AccessLogMiddleware
 from docflow_api.body_limit import BodyLimitMiddleware
 from docflow_api.rate_limit import LoginLimiter
@@ -39,7 +40,7 @@ class Readiness(BaseModel):
     checks: dict[str, CheckResult]
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: ApiSettings) -> FastAPI:
     # Bağlantılar otomatik işlem açmaz: tenant bağlamı her işlemde yeniden kurulur.
     pool = ConnectionPool(
         settings.database_url.get_secret_value(),
@@ -63,6 +64,7 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="DocFlow AI", openapi_url=None, lifespan=lifespan)
     app.state.pool = pool
     app.state.login_limiter = LoginLimiter(settings)
+    app.state.webhook_secrets = SecretBox(settings.webhook_key)
     app.state.object_store = ObjectStore(settings)
     app.add_middleware(BodyLimitMiddleware, limits={"/v1/documents": documents.MAX_BODY_BYTES})
     app.add_middleware(AccessLogMiddleware)
@@ -74,6 +76,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(results.router)
     app.include_router(reviews.router)
     app.include_router(tenant.router)
+    app.include_router(webhooks.router)
 
     @app.get("/healthz")
     def healthz() -> Health:
@@ -101,6 +104,6 @@ def create_app(settings: Settings) -> FastAPI:
 
 def app() -> FastAPI:
     """`uvicorn --factory` girişi."""
-    settings = get_settings()
+    settings = ApiSettings()
     configure_logging("api", settings.log_level)
     return create_app(settings)

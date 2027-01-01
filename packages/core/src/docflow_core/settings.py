@@ -39,6 +39,12 @@ class Settings(QueueSettings):
     model_url: str = "http://model:8080"
 
 
+class ApiSettings(Settings):
+    """Webhook gizli değerlerini şifreler. Belge açan worker'a bu anahtar verilmez."""
+
+    webhook_key: SecretStr
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

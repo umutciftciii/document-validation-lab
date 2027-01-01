@@ -41,6 +41,18 @@ SAME = {
     "expected_revision": 1,
     "changes": [{"path": "total", "value": None, "missing_reason": "extraction_failed"}],
 }
+WEBHOOK = {"url": "https://alici.invalid/", "subscribed_events": ["document.failed"]}
+
+
+def webhook(client: Client, tenant: str) -> str:
+    """Çalışma alanı başına hedef sayısı sınırlıdır: önce eskiler silinir."""
+    headers = client.session(tenant)
+    for item in client.call("GET", "/v1/webhooks", headers).json()["items"]:
+        client.call("DELETE", f"/v1/webhooks/{item['id']}", headers)
+    identifier: str = client.call("POST", "/v1/webhooks", headers, WEBHOOK).json()["webhook"]["id"]
+    return identifier
+
+
 CASES = {
     ("POST", "/v1/auth/logout"): Case(204, ends_session=True),
     ("GET", "/v1/auth/me"): Case(200),
@@ -62,6 +74,10 @@ CASES = {
     ("GET", "/v1/reviews/{document_id}/changes"): Case(200, target=lambda c, t: c.processed(t)),
     ("GET", "/v1/tenant/settings"): Case(200),
     ("PUT", "/v1/tenant/settings"): Case(200, body={"tax_ids": ["1234567890"]}),
+    ("GET", "/v1/webhooks"): Case(200),
+    ("POST", "/v1/webhooks"): Case(201, body=WEBHOOK),
+    ("DELETE", "/v1/webhooks/{webhook_id}"): Case(204, target=webhook),
+    ("GET", "/v1/webhooks/{webhook_id}/deliveries"): Case(200, target=webhook),
 }
 OPERATIONS = {
     (method.upper(), path): operation
@@ -162,6 +178,8 @@ def test_other_tenants_records_are_hidden(client: Client, key: tuple[str, str]) 
             assert code(client.upload(headers, tenant=B)) == (404, "NOT_FOUND")
     elif key[0] == "GET" and "items" in run(client, key, credentials[0]).json():
         client.api_key(B)
+        webhook(client, A)
+        webhook(client, B)
         client.document(A)
         client.document(B)
         seen = [

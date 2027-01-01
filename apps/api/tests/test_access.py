@@ -11,7 +11,7 @@ import yaml
 from docflow_api.access import Access, ApiScope, Role
 from docflow_api.main import create_app
 from docflow_api.tenant import TenantSettings
-from docflow_core.settings import Settings
+from docflow_core.settings import ApiSettings
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
@@ -22,13 +22,14 @@ SPEC: dict[str, Any] = yaml.safe_load(
 CURRENT_SPRINT = 1
 PROBES = {("GET", "/healthz"), ("GET", "/readyz")}
 APP = create_app(
-    Settings(
+    ApiSettings(
         database_url=SecretStr("postgresql://app@127.0.0.1:1/x"),
         queue_url=SecretStr("redis://127.0.0.1:1/0"),
         s3_endpoint_url="http://127.0.0.1:1",
         s3_access_key=SecretStr("a"),
         s3_secret_key=SecretStr("b"),
         s3_bucket="x",
+        webhook_key=SecretStr("k" * 32),
     )
 )
 
@@ -105,13 +106,14 @@ def test_access_log_has_route_template(caplog: pytest.LogCaptureFixture) -> None
 
 def test_unexpected_error_hides_details() -> None:
     app = create_app(
-        Settings(
+        ApiSettings(
             database_url=SecretStr("postgresql://app@127.0.0.1:1/x"),
             queue_url=SecretStr("redis://127.0.0.1:1/0"),
             s3_endpoint_url="http://127.0.0.1:1",
             s3_access_key=SecretStr("a"),
             s3_secret_key=SecretStr("b"),
             s3_bucket="x",
+            webhook_key=SecretStr("k" * 32),
         )
     )
 
