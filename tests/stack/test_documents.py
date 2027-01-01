@@ -36,7 +36,7 @@ def s3(stack: Stack) -> Any:
 @pytest.fixture(scope="module", autouse=True)
 def nothing_is_processed(stack: Stack) -> Iterator[None]:
     """Yükleme tek başına sınanır; işleme test_processing.py'dedir."""
-    stack.compose("stop", "worker", "dispatcher")
+    stack.compose("stop", "worker", "dispatcher", "cleaner")
     yield
     stack.up()
 

@@ -56,8 +56,7 @@ export function SettingsForm() {
   }
 
   return (
-    <main className="content">
-      <h1>{tr.settings.title}</h1>
+    <div>
       {text === null ? (
         failure !== null && (
           <Notice kind="error" onRetry={() => setAttempt(attempt + 1)}>
@@ -90,6 +89,6 @@ export function SettingsForm() {
           )}
         </form>
       )}
-    </main>
+    </div>
   );
 }

@@ -11,6 +11,7 @@ import example from "../../../../packages/contracts/examples/result.needs-review
 import nothing from "../../../../packages/contracts/examples/result.nothing-extracted.json";
 import { DocumentList, merge } from "./document-list";
 import { DocumentView } from "./document-view";
+import { FlowSettings } from "./flow-settings";
 import { LoginForm } from "./login-form";
 import { SessionProvider } from "./session";
 import { SettingsForm } from "./settings-form";
@@ -478,4 +479,77 @@ test("yönetici olmayan ayarı değiştiremez", async () => {
   const box = await screen.findByLabelText<HTMLTextAreaElement>(tr.settings.taxIds);
   expect(box.readOnly).toBe(true);
   expect(screen.queryByRole("button", { name: tr.settings.save })).toBeNull();
+});
+
+// --- Flow ayarları ---
+
+const invoiceSchema = (id: string, version: number, published_at: string | null) => ({
+  id,
+  definition: { name: "invoice", version, document_type: "invoice", fields: [], tables: [], rules: [] },
+  published_at,
+  created_at: "2027-01-01T00:00:00Z",
+});
+const stored = { ...flow, active_schema_version_id: "s1", retention_days: null };
+
+function showFlows(role: Session["role"] = "owner") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/flows"] = () => json({ items: [stored], next_cursor: null });
+  routes["GET /v1/schemas"] = (_, url) =>
+    url.includes("cursor=")
+      ? json({ items: [invoiceSchema("s1", 1, "2027-01-01T00:00:00Z")], next_cursor: null })
+      : json({
+          items: [invoiceSchema("s3", 3, null), invoiceSchema("s2", 2, "2027-01-01T00:00:00Z")],
+          next_cursor: "sonra",
+        });
+  render(
+    <SessionProvider>
+      <FlowSettings />
+    </SessionProvider>,
+  );
+}
+
+const body = (key: string) =>
+  JSON.parse(String(calls.filter((call) => call.key === key).at(-1)?.init?.body)) as unknown;
+
+test("Flow eklenir; taslak şema seçilemez", async () => {
+  showFlows();
+  await press(tr.flows.add);
+  const schema = screen.getByLabelText<HTMLSelectElement>(tr.flows.schema);
+  expect([...schema.options].map(({ value }) => value)).toEqual(["s2", "s1"]);
+  await userEvent.type(screen.getByLabelText(tr.flows.name), " Masraflar ");
+  routes["POST /v1/flows"] = () => error(422, "VALIDATION_FAILED");
+  await userEvent.type(screen.getByLabelText(tr.flows.retention), "90");
+  await press(tr.flows.create);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.flows.invalid);
+  routes["POST /v1/flows"] = (init) =>
+    json({ ...stored, id: "f2", retention_days: null, ...JSON.parse(String(init?.body)) }, 201);
+  await userEvent.clear(screen.getByLabelText(tr.flows.retention));
+  await press(tr.flows.create);
+  expect(await screen.findByText(tr.flows.saved("Masraflar"))).toBeTruthy();
+  expect(body("POST /v1/flows")).toEqual({ name: "Masraflar", active_schema_version_id: "s2" });
+  expect(screen.getByRole("row", { name: /Masraflar.*sürüm 2/ })).toBeTruthy();
+});
+
+test("Flow düzenlenir ve arşivlenir", async () => {
+  showFlows();
+  routes["PATCH /v1/flows/f1"] = (init) => json({ ...stored, ...JSON.parse(String(init?.body)) });
+  await press(tr.flows.editOf("Faturalar"));
+  await userEvent.type(screen.getByLabelText(tr.flows.retention), "10");
+  await press(tr.flows.save);
+  expect(await screen.findByRole("row", { name: /Faturalar.*10 gün/ })).toBeTruthy();
+  expect(body("PATCH /v1/flows/f1")).toEqual({
+    name: "Faturalar",
+    active_schema_version_id: "s1",
+    retention_days: 10,
+  });
+  await press(tr.flows.archiveOf("Faturalar"));
+  expect(await screen.findByText(tr.flows.archived)).toBeTruthy();
+  expect(body("PATCH /v1/flows/f1")).toEqual({ status: "archived" });
+  expect(screen.getByRole("button", { name: tr.flows.activateOf("Faturalar") })).toBeTruthy();
+});
+
+test("yönetici olmayan Flow'ları yalnızca görür", async () => {
+  showFlows("reviewer");
+  expect(await screen.findByRole("row", { name: /Faturalar/ })).toBeTruthy();
+  expect(screen.queryAllByRole("button", { name: /Flow|Düzenle|Arşivle/ })).toHaveLength(0);
 });

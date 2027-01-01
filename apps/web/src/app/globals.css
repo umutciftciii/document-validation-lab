@@ -165,6 +165,26 @@ button.quiet {
   border: 1px solid #aab3bf;
   border-radius: 6px;
 }
+.flows {
+  display: grid;
+  gap: 12px;
+}
+.flows > p {
+  margin: 0;
+  color: var(--soft);
+}
+.flows .settings input,
+.flows .settings select {
+  width: 100%;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.scroll {
+  overflow-x: auto;
+}
 .content {
   width: min(1120px, 100%);
   margin: 0 auto;

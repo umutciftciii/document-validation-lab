@@ -19,6 +19,7 @@ import pytest
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 from tests.samples.generate import MIME, Sample, generate
+from tests.samples.others import make_waybill
 
 from .client import A, B, Client, email, readable_pdf, reset_limits
 from .conftest import ROOT, Stack
@@ -267,6 +268,49 @@ def test_own_tax_ids_are_saved(page: Page) -> None:
     expect(page.get_by_role("status")).to_contain_text("Ayarlar kaydedildi")
     page.reload()
     expect(box).to_have_value("")
+
+
+def test_flow_is_added_and_used(page: Page, client: Client) -> None:
+    """Ayarlardan açılan Flow'a belge yüklenir; arşivlenince seçenek olmaktan çıkar."""
+    page.get_by_role("link", name="Ayarlar").click()
+    flows = page.get_by_role("region", name="Flow'lar")
+    flows.get_by_role("button", name="Yeni Flow").click()
+    flows.get_by_label("Ad", exact=True).fill("E2E masrafları")
+    flows.get_by_label("Saklama süresi (gün)").fill("3000")
+    flows.get_by_role("button", name="Oluştur").click()
+    expect(flows.get_by_role("alert")).to_contain_text("uzun olamaz")
+    flows.get_by_label("Saklama süresi (gün)").fill("5")
+    flows.get_by_role("button", name="Oluştur").click()
+    added = flows.get_by_role("row").filter(has_text="E2E masrafları")
+    expect(added).to_contain_text("5 gün")
+    expect(added).to_contain_text("Etkin")
+
+    page.get_by_role("link", name="DocFlow AI").click()
+    page.locator(".drop select").select_option(label="E2E masrafları")
+    choose(page, "e2e-flow.pdf", readable_pdf())
+    expect(row(page, "e2e-flow.pdf")).to_contain_text("İnceleme bekliyor", timeout=READY)
+    document = open_document(page, "e2e-flow.pdf")
+    headers = client.session(A)
+    flow = client.call("GET", f"/v1/documents/{document}", headers).json()["flow_id"]
+    stored = client.call("GET", f"/v1/flows/{flow}", headers).json()
+    assert (stored["name"], stored["retention_days"]) == ("E2E masrafları", 5)
+
+    page.get_by_role("link", name="Ayarlar").click()
+    added.get_by_role("button", name="Arşivle").click()
+    expect(added).to_contain_text("Arşivde")
+    page.get_by_role("link", name="DocFlow AI").click()
+    expect(page.get_by_role("button", name="Dosya seç")).to_be_enabled()
+    expect(page.get_by_role("option", name="E2E masrafları")).to_have_count(0)
+
+
+def test_rejected_type_is_processed_anyway(page: Page) -> None:
+    choose(page, "e2e-irsaliye.pdf", make_waybill()[0])
+    expect(row(page, "e2e-irsaliye.pdf")).to_contain_text("İnceleme bekliyor", timeout=READY)
+    open_document(page, "e2e-irsaliye.pdf")
+    page.get_by_role("button", name="Yine de işle").click()
+    expect(page.get_by_text("Revizyon 2")).to_be_visible(timeout=READY)
+    expect(page.get_by_role("button", name="Onayla")).to_be_visible()
+    expect(page.get_by_text("Belge, Flow'un işlediği türde değil.")).to_have_count(0)
 
 
 def test_lost_response_does_not_duplicate_the_document(

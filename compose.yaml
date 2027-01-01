@@ -226,6 +226,28 @@ services:
       start_period: 10s
       start_interval: 1s
 
+  # Silinen ve süresi dolan belgelerin dosyalarını ve verisini kalıcı olarak siler.
+  cleaner:
+    <<: *hardened
+    image: docflow-worker
+    pull_policy: never
+    command: [python, -m, docflow_worker.cleaner]
+    environment:
+      <<: *app-env
+      DOCFLOW_DISPATCHER_DATABASE_URL: postgresql://docflow_dispatcher:${DOCFLOW_DISPATCHER_PASSWORD:?}@postgres:5432/docflow
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      storage-init: {condition: service_completed_successfully}
+      worker: {condition: service_started} # imajı worker derler
+    healthcheck:
+      test: [CMD, python, -m, docflow_worker.cleaner, --health]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+      start_interval: 1s
+    mem_limit: 256m
+
   # İnternete çıkan tek servis. Nesne deposuna ve modele erişimi yoktur.
   webhooks:
     <<: *hardened

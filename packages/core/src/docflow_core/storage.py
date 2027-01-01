@@ -32,12 +32,17 @@ def make_client(settings: Settings, *, timeout: float = 10, attempts: int = 3) -
     )
 
 
+def document_prefix(tenant_id: UUID, document_id: UUID) -> str:
+    """Belgenin bütün nesneleri bunun altındadır; silme buna dayanır."""
+    return f"{tenant_id}/{document_id}/"
+
+
 def original_key(tenant_id: UUID, document_id: UUID) -> str:
-    return f"{tenant_id}/{document_id}/original"
+    return f"{document_prefix(tenant_id, document_id)}original"
 
 
 def page_key(tenant_id: UUID, document_id: UUID, page: int) -> str:
-    return f"{tenant_id}/{document_id}/pages/{page}.png"
+    return f"{document_prefix(tenant_id, document_id)}pages/{page}.png"
 
 
 class StorageUnavailable(Exception):
@@ -71,6 +76,24 @@ class ObjectStore:
             self.client.delete_object(Bucket=self.bucket, Key=key)
         except (BotoCoreError, ClientError) as error:
             raise StorageUnavailable from error
+
+    def keys(self, prefix: str) -> list[str]:
+        """Önekin altındaki en çok 1000 anahtar."""
+        try:
+            page = self.client.list_objects_v2(Bucket=self.bucket, Prefix=prefix)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUnavailable from error
+        return [item["Key"] for item in page.get("Contents", [])]
+
+    def delete_prefix(self, prefix: str) -> None:
+        """Altında nesne kalmayınca döner."""
+        for _ in range(3):
+            keys = self.keys(prefix)
+            if not keys:
+                return
+            for key in keys:
+                self.delete(key)
+        raise StorageUnavailable
 
 
 def ensure_bucket(client: Any, bucket: str) -> None:
