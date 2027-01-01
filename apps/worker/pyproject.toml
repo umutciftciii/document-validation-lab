@@ -6,6 +6,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "docflow-contracts",
     "docflow-core",
+    "docflow-validation",
     "numpy>=2.4",
     "onnxruntime>=1.32",
     "opencv-python-headless>=5.1",
@@ -20,3 +21,4 @@ build-backend = "uv_build"
 [tool.uv.sources]
 docflow-contracts = { workspace = true }
 docflow-core = { workspace = true }
+docflow-validation = { workspace = true }

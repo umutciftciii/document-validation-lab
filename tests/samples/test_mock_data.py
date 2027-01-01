@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 from docflow_contracts.layers import SourceFile
 from docflow_contracts.types import DocumentSchema
+from docflow_validation.basic import BasicValidator
 from docflow_worker.layers.classification.mock import MockClassifier
 from docflow_worker.layers.extraction.mock import MockExtractor
 from docflow_worker.layers.ocr.mock import MockOcr
-from docflow_worker.layers.validation.basic import BasicValidator
 
 from .generate import MIME, Sample, generate
 from .mock_data import ANSWERS, PAGES, build, dump

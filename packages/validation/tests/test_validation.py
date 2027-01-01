@@ -13,7 +13,7 @@ from docflow_contracts.types import (
     MissingReason,
     ValidatedExtraction,
 )
-from docflow_worker.layers.validation.basic import BasicValidator
+from docflow_validation.basic import BasicValidator
 
 from tests.samples.generate import Sample, generate
 

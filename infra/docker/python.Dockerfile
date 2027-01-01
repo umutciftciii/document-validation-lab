@@ -11,10 +11,12 @@ COPY apps/api/pyproject.toml apps/api/
 COPY apps/worker/pyproject.toml apps/worker/
 COPY packages/contracts/pyproject.toml packages/contracts/
 COPY packages/core/pyproject.toml packages/core/
+COPY packages/validation/pyproject.toml packages/validation/
 ARG PACKAGE
 RUN uv sync --locked --no-dev --no-install-workspace --package "$PACKAGE"
 COPY packages/contracts packages/contracts
 COPY packages/core packages/core
+COPY packages/validation packages/validation
 COPY apps/api apps/api
 COPY apps/worker apps/worker
 RUN uv sync --locked --no-dev --no-editable --package "$PACKAGE"

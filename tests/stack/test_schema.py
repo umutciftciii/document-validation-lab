@@ -43,6 +43,10 @@ INSERT INTO extracted_field (tenant_id, extraction_id, path, value_type, value, 
     page, validation)
   VALUES (%(tenant)s, %(id)s, 'total', 'decimal', '"120.00"', 'ocr', 1,
     '{"passed": true, "codes": []}');
+INSERT INTO extraction (tenant_id, document_id, job_id, schema_version_id, revision, status)
+  VALUES (%(tenant)s, %(id)s, %(id)s, %(schema)s, 2, 'needs_review');
+INSERT INTO review_change (tenant_id, document_id, revision, path, new_value, actor_type, actor_id)
+  VALUES (%(tenant)s, %(id)s, 2, 'total', '"1.00"', 'user', %(user)s);
 INSERT INTO outbox_event (tenant_id, topic, payload) VALUES (%(tenant)s, 'job.queued', '{}');
 INSERT INTO idempotency_record (tenant_id, endpoint, key, request_hash, expires_at)
   VALUES (%(tenant)s, 'documents', 'k', '\\x00', now());
@@ -123,7 +127,7 @@ def test_every_table_is_protected(admin: Connection) -> None:
         " WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
         " AND c.relname <> 'alembic_version'"
     ).fetchall()
-    assert len(rows) == 15
+    assert len(rows) == 16
     for name, enabled, forced, owner, has_tenant, has_policy in rows:
         assert enabled, name
         assert has_policy, name
@@ -218,6 +222,7 @@ def test_cross_tenant_foreign_key_is_rejected(
     [
         "UPDATE extracted_field SET value = '1'",
         "UPDATE extraction SET revision = 2",
+        "UPDATE review_change SET new_value = '1'",
         "UPDATE document_schema SET definition = '{}'",
         "UPDATE document SET tenant_id = tenant_id",
         "UPDATE audit_event SET action = 'x'",
@@ -332,7 +337,7 @@ def test_migration_and_seed_round_trip(stack: Stack, admin: Connection) -> None:
         with psycopg.connect(url, autocommit=True) as connection:
             migrate.run(url, "upgrade", "head")
             created = tables(connection)
-            assert len(created) == 15
+            assert len(created) == 16
             migrate.run(url, "downgrade", "base")
             assert tables(connection) == set()
             leftovers = connection.execute(

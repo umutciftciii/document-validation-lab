@@ -22,13 +22,26 @@ from docflow_contracts.types import (
     ValueType,
 )
 
-from docflow_worker.layers.validation import invoice
-from docflow_worker.layers.validation.rules import CodeRule, OwnRule, Rule, Verdict
+from docflow_validation import invoice
+from docflow_validation.rules import CodeRule, OwnRule, Rule, Verdict
 
 BY_TYPE: dict[str, dict[ReasonCode, Rule]] = {"invoice": invoice.RULES}
 OWN_BY_TYPE: dict[str, dict[ReasonCode, OwnRule]] = {"invoice": invoice.OWN_RULES}
 CODES_BY_TYPE: dict[str, dict[ReasonCode, CodeRule]] = {"invoice": invoice.CODE_RULES}
 CHECKED = ("REQUIRED_FIELD_MISSING", "EVIDENCE_MISSING", "INVALID_FORMAT")
+# Her çalışmada yeniden belirlenen nedenler; kalanı önceki katmanlardan gelir ve korunur.
+VALIDATOR_REASONS = frozenset(
+    {
+        "REVIEW_REQUIRED_BY_POLICY",
+        *CHECKED,
+        *(
+            code
+            for rules in (BY_TYPE, OWN_BY_TYPE, CODES_BY_TYPE)
+            for t in rules
+            for code in rules[t]
+        ),
+    }
+)
 
 
 def has_format(value: str | int | bool, value_type: ValueType) -> bool:

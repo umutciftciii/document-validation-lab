@@ -9,7 +9,7 @@ from uuid import UUID
 from docflow_contracts.types import DocumentSchema, Evidence, MissingReason, ReasonCode, ValueType
 from docflow_core.storage import ObjectStore, StorageUnavailable, page_key
 from fastapi import APIRouter, Depends, Request, Response
-from psycopg.rows import dict_row
+from psycopg.rows import class_row, dict_row
 from pydantic import BaseModel, Field
 
 from docflow_api.access import EVERYONE, Access, Connection, Principal
@@ -62,11 +62,37 @@ class ExtractionResult(BaseModel):
     versions: Versions
     created_at: datetime
     verified_at: datetime | None
+    decision_reason: str | None
+
+
+class Latest(BaseModel):
+    """Son revizyon, alanları dışında."""
+
+    id: UUID
+    document_id: UUID
+    job_id: UUID
+    schema_version_id: UUID
+    status: Literal["needs_review", "approved", "rejected"]
+    revision: int
+    reasons: list[ReasonCode]
+    raw_output: dict[str, Any] | None
+    created_at: datetime
+    verified_at: datetime | None
+    decision_reason: str | None
+    document_type: str
+    versions: Versions
+    definition: DocumentSchema
+
+    @property
+    def supported(self) -> bool:
+        """Şema bu türe ait değilse hiçbir alan aranmamıştır."""
+        return self.document_type == self.definition.document_type
 
 
 LATEST = """
-SELECT e.id, e.document_id, e.job_id, e.status, e.revision, e.reasons, e.created_at, e.verified_at,
-  d.document_type, j.versions, s.definition
+SELECT e.id, e.document_id, e.job_id, e.schema_version_id, e.status, e.revision, e.reasons,
+  e.raw_output, e.created_at, e.verified_at, e.decision_reason, d.document_type, j.versions,
+  s.definition
 FROM extraction e
 JOIN document d ON d.id = e.document_id
 JOIN processing_job j ON j.id = e.job_id
@@ -74,6 +100,35 @@ JOIN document_schema s ON s.id = e.schema_version_id
 WHERE e.document_id = %s
 ORDER BY e.revision DESC LIMIT 1
 """
+
+
+def latest_revision(connection: Connection, document_id: UUID) -> Latest:
+    row = connection.cursor(row_factory=class_row(Latest)).execute(LATEST, [document_id]).fetchone()
+    if row is None:
+        raise RuntimeError("incelenen belgenin sonucu yok")
+    return row
+
+
+def as_result(connection: Connection, last: Latest) -> ExtractionResult:
+    schema = last.definition
+    cells = read_fields(connection, last.id)
+    fields, tables = arrange(cells, schema) if last.supported else ({}, {})
+    return ExtractionResult(
+        document_id=last.document_id,
+        job_id=last.job_id,
+        status=last.status,
+        verified=last.status == "approved",
+        revision=last.revision,
+        document_type=last.document_type,
+        schema_reference=SchemaReference(name=schema.name, version=schema.version),
+        fields=fields,
+        tables=tables,
+        reasons=last.reasons,
+        versions=last.versions,
+        created_at=last.created_at,
+        verified_at=last.verified_at,
+        decision_reason=last.decision_reason,
+    )
 
 
 def read_fields(connection: Connection, extraction_id: UUID) -> dict[str, ExtractedField]:
@@ -119,25 +174,7 @@ def get_document_result(document_id: UUID, principal: ResultReader) -> Extractio
         document = require_document(connection, document_id)
         if document.status in {"queued", "processing", "failed"}:
             raise ApiError(409, "RESULT_NOT_READY", "Belgenin sonucu yok; durumuna bakın.")
-        row = connection.cursor(row_factory=dict_row).execute(LATEST, [document_id]).fetchone()
-        if row is None:
-            raise RuntimeError("incelenen belgenin sonucu yok")
-        cells = read_fields(connection, row["id"])
-    schema = DocumentSchema.model_validate(row["definition"])
-    # Şema bu türe ait değilse hiçbir alan aranmamıştır.
-    supported = row["document_type"] == schema.document_type
-    fields, tables = arrange(cells, schema) if supported else ({}, {})
-    return ExtractionResult(
-        **{key: row[key] for key in ("document_id", "job_id", "status", "revision", "reasons")},
-        verified=row["status"] == "approved",
-        document_type=row["document_type"],
-        schema_reference=SchemaReference(name=schema.name, version=schema.version),
-        fields=fields,
-        tables=tables,
-        versions=row["versions"],
-        created_at=row["created_at"],
-        verified_at=row["verified_at"],
-    )
+        return as_result(connection, latest_revision(connection, document_id))
 
 
 @router.get("/pages/{page}", response_class=Response)

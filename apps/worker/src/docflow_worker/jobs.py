@@ -10,8 +10,9 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
-from docflow_contracts.types import DocumentSchema, ValidatedExtraction, ValidatedField
+from docflow_contracts.types import DocumentSchema, ValidatedExtraction
 from docflow_core.db import tenant_transaction
+from docflow_core.revisions import Revision, write_revision
 from psycopg.types.json import Jsonb
 
 type Connection = psycopg.Connection[Any]
@@ -43,6 +44,7 @@ class Outcome:
     document_type: str
     schema_id: UUID
     result: ValidatedExtraction
+    codes: list[str]
     versions: dict[str, str]
 
 
@@ -129,35 +131,22 @@ def succeed(connection: Connection, job: Job, outcome: Outcome) -> None:
 
 
 def _write_result(connection: Connection, job: Job, outcome: Outcome) -> None:
-    result = outcome.result
-    row = connection.execute(
-        "INSERT INTO extraction (tenant_id, document_id, job_id, schema_version_id, revision,"
-        " status, reasons, raw_output)"
-        " SELECT %(tenant)s, %(document)s, %(job)s, %(schema)s, coalesce(max(revision), 0) + 1,"
-        "  'needs_review', %(reasons)s, %(raw)s FROM extraction WHERE document_id = %(document)s"
-        " RETURNING id",
-        {
-            "tenant": job.tenant_id,
-            "document": job.document_id,
-            "job": job.id,
-            "schema": outcome.schema_id,
-            "reasons": list(result.reasons),
-            "raw": Jsonb({"unchecked_rules": result.unchecked_rules}),
-        },
+    last = connection.execute(
+        "SELECT coalesce(max(revision), 0) FROM extraction WHERE document_id = %s",
+        [job.document_id],
     ).fetchone()
-    if row is None:
-        raise RuntimeError("sonuç yazılamadı")
-    fields = dict(result.fields)
-    for table, rows in result.tables.items():
-        for index, cells in enumerate(rows):
-            fields |= {f"{table}[{index}].{name}": cell for name, cell in cells.items()}
-    with connection.cursor() as cursor:
-        cursor.executemany(
-            "INSERT INTO extracted_field (tenant_id, extraction_id, path, value_type, value,"
-            " raw_value, missing_reason, confidence, evidence_source, page, bbox, excerpt,"
-            " validation) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            [_field_row(job.tenant_id, row[0], path, cell) for path, cell in fields.items()],
-        )
+    write_revision(
+        connection,
+        Revision(
+            tenant_id=job.tenant_id,
+            document_id=job.document_id,
+            job_id=job.id,
+            schema_version_id=outcome.schema_id,
+            number=(last[0] if last else 0) + 1,
+            codes=outcome.codes,
+        ),
+        outcome.result,
+    )
     connection.execute(
         "INSERT INTO usage_event (tenant_id, document_id, pages, ocr_backend, extractor_backend)"
         " VALUES (%s, %s, %s, %s, %s)",
@@ -169,25 +158,6 @@ def _write_result(connection: Connection, job: Job, outcome: Outcome) -> None:
             outcome.versions["extractor"],
         ],
     )
-
-
-def _field_row(tenant_id: UUID, extraction_id: UUID, path: str, cell: ValidatedField) -> list[Any]:
-    field, evidence = cell.field, cell.field.evidence
-    return [
-        tenant_id,
-        extraction_id,
-        path,
-        cell.value_type,
-        None if field.value is None else Jsonb(field.value),
-        field.raw_value,
-        field.missing_reason,
-        field.confidence,
-        evidence and evidence.source,
-        evidence and evidence.page,
-        list(evidence.bbox) if evidence and evidence.bbox else None,
-        evidence and evidence.excerpt,
-        Jsonb({"passed": not cell.codes, "codes": cell.codes}),
-    ]
 
 
 def fail(connection: Connection, job: Job, error_code: str) -> None:
