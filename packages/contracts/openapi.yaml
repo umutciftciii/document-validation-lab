@@ -220,6 +220,7 @@ paths:
       operationId: createFlow
       summary: Flow oluştur
       x-sprint: 2
+      x-ready: true
       x-scope: flows:write
       x-roles: [owner, admin]
       parameters:
@@ -237,6 +238,7 @@ paths:
               schema: {$ref: '#/components/schemas/Flow'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationError'}
   /v1/flows/{flow_id}:
     get:
@@ -262,6 +264,7 @@ paths:
       operationId: updateFlow
       summary: Flow ayarlarını değiştir
       x-sprint: 2
+      x-ready: true
       x-scope: flows:write
       x-roles: [owner, admin]
       parameters:
@@ -289,6 +292,7 @@ paths:
       operationId: listSchemaVersions
       summary: Çıkarım şeması sürümlerini listele
       x-sprint: 2
+      x-ready: true
       x-scope: schemas:read
       x-roles: [owner, admin, reviewer, developer, viewer]
       parameters:
@@ -309,11 +313,13 @@ paths:
                   next_cursor: {$ref: '#/components/schemas/NextCursor'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
     post:
       tags: [Schemas]
       operationId: createSchemaVersion
       summary: Yeni şema sürümü taslağı oluştur
       x-sprint: 2
+      x-ready: true
       x-scope: schemas:write
       x-roles: [owner, admin]
       parameters:
@@ -336,6 +342,7 @@ paths:
               schema: {$ref: '#/components/schemas/SchemaVersion'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationError'}
   /v1/schemas/{schema_version_id}/publish:
     post:
@@ -343,6 +350,7 @@ paths:
       operationId: publishSchemaVersion
       summary: Şema sürümünü yayınla. Yayınlanan sürüm değişmez.
       x-sprint: 2
+      x-ready: true
       x-scope: schemas:write
       x-roles: [owner, admin]
       parameters:
@@ -1124,25 +1132,30 @@ components:
       required: [name, version, document_type, fields, tables, rules]
       properties:
         name: {type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64}
-        version: {type: integer, minimum: 1}
+        version: {type: integer, minimum: 1, maximum: 9999}
         document_type: {type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64}
-        description: {type: string}
+        description: {type: string, maxLength: 500}
         fields:
           type: array
+          description: Alan, tablo ve sütun adları tekrarlanamaz
+          minItems: 1
+          maxItems: 60
           items: {$ref: '#/components/schemas/FieldDefinition'}
         tables:
           type: array
+          maxItems: 5
           items:
             type: object
             additionalProperties: false
             required: [name, required, columns]
             properties:
               name: {type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64}
-              description: {type: string}
+              description: {type: string, maxLength: 500}
               required: {type: boolean}
               columns:
                 type: array
                 minItems: 1
+                maxItems: 15
                 items: {$ref: '#/components/schemas/FieldDefinition'}
         rules:
           type: array
@@ -1158,7 +1171,7 @@ components:
         type: {$ref: '#/components/schemas/ValueType'}
         required: {type: boolean, description: Eksikse belge incelemeye düşer}
         critical: {type: boolean, default: false, description: Değer var ama kanıt yoksa belge incelemeye düşer}
-        description: {type: string}
+        description: {type: string, maxLength: 500}
     SchemaVersion:
       type: object
       required: [id, definition, published_at, created_at]
@@ -1264,6 +1277,7 @@ components:
         - QR_MISMATCH
         - OWN_TAX_ID_AS_SUPPLIER
         - UNSUPPORTED_DOCUMENT_TYPE
+        - DOCUMENT_TYPE_UNCERTAIN
         - MOCK_EXTRACTOR
     ExtractedField:
       type: object

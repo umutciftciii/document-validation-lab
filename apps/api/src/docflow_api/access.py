@@ -15,6 +15,7 @@ from uuid import UUID
 import psycopg
 from docflow_core.db import tenant_transaction
 from fastapi import Request
+from psycopg import sql
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
@@ -72,6 +73,16 @@ class Principal:
         """Yalnızca bu tenant'ın satırlarını gören işlem."""
         with self.pool.connection() as connection, tenant_transaction(connection, self.tenant_id):
             yield connection
+
+    def limit(self, connection: Connection, table: str, most: int) -> None:
+        """Kayıt eklemeden önce çağrılır. Aynı anda gelen iki istek sınırı birlikte aşamaz."""
+        connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{table}:{self.tenant_id}"]
+        )
+        query = sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
+        count = connection.execute(query).fetchone()
+        if count is not None and count[0] >= most:
+            raise ApiError(409, "INVALID_STATE", f"En çok {most} kayıt tanımlanabilir.")
 
     def audit(
         self,

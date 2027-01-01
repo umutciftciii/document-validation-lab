@@ -7,7 +7,7 @@ from typing import Any
 
 from docflow_contracts.types import DocumentSchema, FieldDefinition, ValueType
 
-from docflow_worker.layers.extraction.invoice import NEIGHBOURS, ROW_NEIGHBOURS
+from docflow_worker.layers.extraction.invoice import NEIGHBOURS, ROW_NEIGHBOURS, applies
 
 # Sayılar da basıldığı gibi istenir; çevirme işini `reading.digits` yapar.
 KINDS = {"string": "verbatim-string", "decimal": "verbatim-string", "integer": "verbatim-string"}
@@ -26,7 +26,7 @@ def questions(
 
 
 def template(schema: DocumentSchema) -> dict[str, Any]:
-    known = schema.name == "invoice"
+    known = applies(schema)
     fields: dict[str, Any] = dict(questions(schema.fields, NEIGHBOURS if known else {}))
     for table in schema.tables:
         fields[table.name] = [questions(table.columns, ROW_NEIGHBOURS if known else {})]

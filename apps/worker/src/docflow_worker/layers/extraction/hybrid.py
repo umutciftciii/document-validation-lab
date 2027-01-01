@@ -39,7 +39,7 @@ def layout_text(reading: Reading, skip: Collection[int] = ()) -> str:
 
 def prompt_text(text: DocumentText, schema: DocumentSchema) -> str:
     reading = Reading(text)
-    return layout_text(reading, invoice.middle_rows(reading) if schema.name == "invoice" else ())
+    return layout_text(reading, invoice.middle_rows(reading) if invoice.applies(schema) else ())
 
 
 def assemble(
@@ -47,7 +47,7 @@ def assemble(
 ) -> Extraction:
     reading = Reading(text)
     result = ground(answer, reading, schema)
-    if schema.name == "invoice":
+    if invoice.applies(schema):
         invoice.settle_header(answer, result, reading)
         invoice.settle_amounts(result, reading)
     for table in schema.tables:
@@ -55,6 +55,6 @@ def assemble(
         found = complete(result.lines[table.name], result.tables[table.name], reading, table)
         result.lines[table.name] = [line for line, _ in found]
         result.tables[table.name] = [row for _, row in found]
-    if schema.name == "invoice":
+    if invoice.applies(schema):
         invoice.settle_totals(result, reading)
     return result.extraction()

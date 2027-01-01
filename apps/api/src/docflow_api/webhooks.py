@@ -11,7 +11,7 @@ from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from docflow_api.access import Access, Principal
-from docflow_api.errors import ApiError, not_found
+from docflow_api.errors import not_found
 from docflow_api.pagination import Item, Page, PageRequest, page_sql
 
 router = APIRouter(prefix="/v1/webhooks")
@@ -90,14 +90,7 @@ def create_webhook(body: WebhookCreate, principal: Manager, request: Request) ->
     box: SecretBox = request.app.state.webhook_secrets
     secret = f"whsec_{secrets.token_urlsafe(32)}"
     with principal.transaction() as connection:
-        # Aynı anda eklenen iki hedef sınırı birlikte aşamasın.
-        connection.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-            [f"webhook:{principal.tenant_id}"],
-        )
-        count = connection.execute("SELECT count(*) FROM webhook_endpoint").fetchone()
-        if count is not None and count[0] >= MAX_ENDPOINTS:
-            raise ApiError(409, "INVALID_STATE", f"En çok {MAX_ENDPOINTS} hedef tanımlanabilir.")
+        principal.limit(connection, "webhook_endpoint", MAX_ENDPOINTS)
         webhook = (
             connection.cursor(row_factory=class_row(Webhook))
             .execute(

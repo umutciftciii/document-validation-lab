@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 PREPROCESS_SECONDS = 30
 # Kilit süresi için; uygulama kendi sınırını bundan kısa tutar.
 LAYER_SECONDS = 60
+CLASSIFY_SECONDS = 150
 OCR_SECONDS = 180  # metin katmanı, ardından görüntüler
 EXTRACT_SECONDS = 480
 
@@ -100,8 +101,11 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
         content.seek(0)
         text = layers.ocr.read(SourceFile(content, job.mime_type, job.sha256, page_count))
 
-    jobs.enter_stage(connection, job, "classifying", LAYER_SECONDS)
-    document_type = layers.classifier.classify(text).document_type or schema.document_type
+    jobs.enter_stage(connection, job, "classifying", CLASSIFY_SECONDS)
+    known = layers.classifier.classify(text).document_type
+    if known == "other" and schema.document_type not in layers.classifier.types:
+        known = None  # Flow'un türü de "other" içindedir; ayırt edilemez
+    document_type = known or schema.document_type
     codes = [code.text for page in text.pages for code in page.codes]
     if document_type == schema.document_type:
         jobs.enter_stage(connection, job, "extracting", EXTRACT_SECONDS)
@@ -113,6 +117,9 @@ def run(connection: jobs.Connection, objects: ObjectStore, layers: Layers, job: 
             )
         except ExtractionInvalid as error:
             raise DocumentError("EXTRACTION_INVALID") from error
+        if known is None:
+            reasons = [*result.reasons, "DOCUMENT_TYPE_UNCERTAIN"]
+            result = result.model_copy(update={"reasons": reasons})
     else:
         # Şema bu türe ait değil: alan çıkarılmaz, kişi karar verir.
         result = ValidatedExtraction(
