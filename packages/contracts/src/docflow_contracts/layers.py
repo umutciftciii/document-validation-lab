@@ -21,6 +21,10 @@ class ExtractionInvalid(Exception):
     """Çıktı şemaya uymuyor. Eksik parça tahminle tamamlanmaz."""
 
 
+class LayerUnavailable(Exception):
+    """Katmanın kullandığı iç servis yanıt vermiyor; iş yeniden denenir."""
+
+
 @dataclass(frozen=True)
 class SourceFile:
     """Ön denetimden geçmiş dosya. İçeriği yalnızca yalıtılmış süreçte ayrıştırılır."""

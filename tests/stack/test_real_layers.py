@@ -1,0 +1,85 @@
+"""Gerçek okuma ve çıkarım: yüklenen dosyadan API'deki JSON'a kadar hiçbir adım mock değildir."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+
+from tests.samples.generate import MIME, generate
+
+from .client import Client
+from .conftest import Stack
+from .test_processing import Admin, finished, flat, get, job_row, upload
+
+pytestmark = pytest.mark.stack
+
+SAMPLES = {sample.name: sample for sample in generate()}
+READY = 300  # saniye; model dört çekirdekte belge başına yaklaşık bir dakika çalışır
+OPEN_MODEL = "import urllib.request as u; u.urlopen('http://model:8080/health', timeout=5)"
+OPEN_INTERNET = "import socket; socket.create_connection(('1.1.1.1', 443), timeout=3)"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def real_layers(stack: Stack) -> Iterator[None]:
+    before = dict(stack.values)
+    stack.values |= {"DOCFLOW_OCR_BACKEND": "local", "DOCFLOW_EXTRACTOR_BACKEND": "local"}
+    stack.up("worker")
+    yield
+    stack.values = before
+    stack.up("worker")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["01-klasik-sade", "09-bantli-tevkifat", "17-english-talimat-enjeksiyonu"],
+    ids=["T01 metin katmanı", "T02 fotoğraf", "T13 belgedeki talimat"],
+)
+def test_uploaded_file_becomes_correct_json(client: Client, admin: Admin, name: str) -> None:
+    sample = SAMPLES[name]
+    document = upload(client, sample.content, MIME[sample.format])
+    body = finished(client, document, READY)
+    assert body["status"] == "needs_review", body
+    result = get(client, document, "result").json()
+    assert "MOCK_EXTRACTOR" not in result["reasons"]
+    assert "mock" not in result["versions"]["ocr"] + result["versions"]["extractor"]
+
+    cells = flat(result)
+    answers = {path: cell.value for path, cell in sample.fields.items()}
+    for index, row in enumerate(sample.rows):
+        answers |= {f"line_items[{index}].{column}": cell.value for column, cell in row.items()}
+    kinds = {path: cell["value_type"] for path, cell in cells.items()}
+    assert {path: plain(cell["value"], kinds[path]) for path, cell in cells.items()} == {
+        path: plain(value, kinds[path]) for path, value in answers.items()
+    }
+    for path, cell in cells.items():
+        if cell["value"] is None:
+            continue
+        evidence = cell["evidence"]
+        assert evidence["excerpt"] == cell["raw_value"], path
+        assert evidence["page"] == 1
+        x0, y0, x1, y1 = evidence["bbox"]
+        assert 0 <= x0 < x1 <= 1
+        assert 0 <= y0 < y1 <= 1
+    assert job_row(admin, document)["runs"] == 1
+
+
+def plain(value: object, kind: str) -> object:
+    """Sayının basılı sıfırları (`9227.90`) ve OCR'ın harf büyüklüğü (`A.ş.`) sonucu değiştirmez."""
+    if value is None:
+        return None
+    return float(str(value)) if kind == "decimal" else str(value).casefold()
+
+
+def test_model_is_reachable_only_from_the_worker(stack: Stack) -> None:
+    stack.compose("exec", "-T", "worker", "python", "-c", OPEN_MODEL)
+    for service, command in (("api", OPEN_MODEL), ("model", OPEN_INTERNET)):
+        with pytest.raises(AssertionError, match=r"Error|error|timed out"):
+            stack.compose("exec", "-T", service, "python", "-c", command)
+
+
+def test_document_text_is_not_logged(stack: Stack) -> None:
+    sample = SAMPLES["01-klasik-sade"]
+    logs = stack.compose("logs", "worker", "model")
+    for name in ("supplier_name", "supplier_tax_id", "invoice_number"):
+        assert str(sample.fields[name].value) not in logs
