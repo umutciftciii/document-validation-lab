@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from docflow_contracts.tax_ids import is_valid, normal
 from docflow_contracts.types import Extraction, FieldValue, ReasonCode
 
-from docflow_worker.layers.validation.rules import CodeRule, OwnRule, Rule, Verdict
+from docflow_validation.rules import CodeRule, OwnRule, Rule, Verdict
 
 TOLERANCE = Decimal("0.02")  # kuruş yuvarlaması (docs/04)
 LEAST_DIGITS = 5  # yabancı numaralar dahil; daha azı numara değildir

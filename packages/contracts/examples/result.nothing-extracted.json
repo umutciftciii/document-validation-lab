@@ -164,5 +164,6 @@
     "validator": "1"
   },
   "created_at": "2027-01-04T09:15:12Z",
-  "verified_at": null
+  "verified_at": null,
+  "decision_reason": null
 }

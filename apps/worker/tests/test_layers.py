@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import docflow_contracts
+import docflow_validation
 import pytest
 from docflow_contracts.layers import ExtractionInvalid, SourceFile
 from docflow_contracts.types import (
@@ -23,15 +24,16 @@ from docflow_contracts.types import (
     Word,
 )
 from docflow_core.settings import Settings
+from docflow_validation.basic import BasicValidator
 from docflow_worker import layers
 from docflow_worker.backends import make_layers
 from docflow_worker.layers.classification.mock import MockClassifier
 from docflow_worker.layers.extraction.mock import MockExtractor
 from docflow_worker.layers.ocr.mock import MockOcr
-from docflow_worker.layers.validation.basic import BasicValidator
 from pydantic import SecretStr, ValidationError
 
 LAYERS = Path(layers.__file__).parent
+VALIDATION = Path(docflow_validation.__file__).parent  # API de kullanır
 CONTRACTS = Path(__file__).resolve().parents[3] / "packages" / "contracts"
 INVOICE = DocumentSchema.model_validate_json(
     (CONTRACTS / "schemas" / "invoice.v1.json").read_text(encoding="utf-8")
@@ -71,10 +73,11 @@ def test_layers_know_only_the_contracts() -> None:
     packages = {p.name for p in LAYERS.iterdir() if (p / "__init__.py").exists()}
     # Güvenilmeyen dosyayı açmanın ortak yolu; katman bilgisi taşımaz.
     isolation = [f"docflow_worker.{name}" for name in ("errors", "inspect_file", "isolation")]
-    assert packages == {"ocr", "classification", "extraction", "validation"}
+    assert packages == {"ocr", "classification", "extraction"}
     for name in packages:
         own = f"docflow_worker.layers.{name}"
         assert violations(LAYERS / name, ("docflow_contracts", own, *isolation)) == []
+    assert violations(VALIDATION, ("docflow_contracts", "docflow_validation")) == []
 
 
 def test_contracts_depend_on_nothing_of_ours() -> None:
@@ -92,7 +95,7 @@ def test_boundary_check_catches_a_violation(tmp_path: Path) -> None:
 
 def test_invoice_knowledge_stays_out_of_generic_layers() -> None:
     names = {f.name for f in INVOICE.fields} - {"currency"}
-    generic = [p for p in (LAYERS / "validation").glob("*.py") if p.name != "invoice.py"]
+    generic = [p for p in VALIDATION.glob("*.py") if p.name != "invoice.py"]
     for path in [*generic, LAYERS.parent / "pipeline.py"]:
         text = path.read_text(encoding="utf-8")
         assert not [name for name in names if name in text], path

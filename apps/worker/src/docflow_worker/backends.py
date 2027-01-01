@@ -7,13 +7,13 @@ from dataclasses import dataclass
 
 from docflow_contracts.layers import ClassifierAdapter, ExtractorAdapter, OcrAdapter, Validator
 from docflow_core.settings import Settings
+from docflow_validation.basic import BasicValidator
 
 from docflow_worker.layers.classification.mock import MockClassifier
 from docflow_worker.layers.extraction.local import LocalExtractor
 from docflow_worker.layers.extraction.mock import MockExtractor
 from docflow_worker.layers.ocr.local import LocalOcr
 from docflow_worker.layers.ocr.mock import MockOcr
-from docflow_worker.layers.validation.basic import BasicValidator
 
 OCR: Mapping[str, Callable[[Settings], OcrAdapter]] = {
     "mock": lambda _: MockOcr(),

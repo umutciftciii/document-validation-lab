@@ -35,6 +35,12 @@ class Case:
     upload: bool = False
 
 
+# Var olan değeri yeniden gönderir: revizyon açılmaz, belge öteki sınamalara aynı kalır.
+SAME = {
+    "action": "save",
+    "expected_revision": 1,
+    "changes": [{"path": "total", "value": None, "missing_reason": "extraction_failed"}],
+}
 CASES = {
     ("POST", "/v1/auth/logout"): Case(204, ends_session=True),
     ("GET", "/v1/auth/me"): Case(200),
@@ -50,6 +56,10 @@ CASES = {
     ),
     ("GET", "/v1/flows"): Case(200),
     ("GET", "/v1/flows/{flow_id}"): Case(200, target=lambda c, t: str(demo_id(t, "flow"))),
+    ("PATCH", "/v1/reviews/{document_id}"): Case(
+        200, body=SAME, target=lambda c, t: c.processed(t)
+    ),
+    ("GET", "/v1/reviews/{document_id}/changes"): Case(200, target=lambda c, t: c.processed(t)),
     ("GET", "/v1/tenant/settings"): Case(200),
     ("PUT", "/v1/tenant/settings"): Case(200, body={"tax_ids": ["1234567890"]}),
 }
@@ -145,7 +155,7 @@ def test_other_tenants_records_are_hidden(client: Client, key: tuple[str, str]) 
         for headers in credentials:
             assert code(run(client, key, headers, tenant=B)) == (404, "NOT_FOUND")
             assert run(client, key, headers, tenant=A).status_code == CASES[key].success
-            random = client.call(key[0], fill(key[1], str(uuid4())), headers)
+            random = client.call(key[0], fill(key[1], str(uuid4())), headers, CASES[key].body)
             assert code(random) == (404, "NOT_FOUND")
     elif CASES[key].upload:
         for headers in credentials:

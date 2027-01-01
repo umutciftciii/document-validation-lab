@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from docflow_contracts.layers import ExtractionInvalid
 from docflow_contracts.types import DocumentSchema, DocumentText, Extraction, FieldValue
-from docflow_worker.layers.validation.basic import BasicValidator
+from docflow_validation.basic import BasicValidator
 
 from tests.samples.layouts import Cell
 
