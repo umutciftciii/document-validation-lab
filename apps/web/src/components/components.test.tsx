@@ -137,6 +137,7 @@ test("işlenemeyen belgenin nedeni görünür, sonucu istenmez", async () => {
   showDocument(example, { status: "failed", latest_job: job });
   expect((await screen.findByRole("alert")).textContent).toContain(tr.error.DOCUMENT_ENCRYPTED);
   expect(calls.map(({ key }) => key)).not.toContain("GET /v1/documents/d1/result");
+  expect(screen.queryByRole("button", { name: tr.actions.retry })).toBeNull(); // aynı hata çıkar
 });
 
 test("silinmiş belge için yeniden deneme önerilmez", async () => {
@@ -229,6 +230,36 @@ test("ret nedeni zorunludur", async () => {
   await press(tr.review.reject);
   expect(await screen.findByText("bize ait değil")).toBeTruthy();
   expect(sent().reason).toBe("bize ait değil");
+});
+
+test("başka tür sayılan belge yine de işletilir", async () => {
+  const reasons = ["REVIEW_REQUIRED_BY_POLICY", "UNSUPPORTED_DOCUMENT_TYPE"];
+  showDocument({ ...example, document_type: "other", fields: {}, tables: {}, reasons });
+  const button = await screen.findByRole("button", { name: tr.review.processAnyway });
+  expect(screen.queryByRole("button", { name: tr.review.approve })).toBeNull();
+  routes["POST /v1/reviews/d1/confirm-type"] = () => {
+    routes["GET /v1/documents/d1"] = () => json(record("d1", { status: "queued" }));
+    return json({ document_id: "d1", job_id: "j2", status: "queued" }, 202);
+  };
+  await userEvent.click(button);
+  expect(await screen.findByText(tr.document.working)).toBeTruthy();
+  const call = calls.find(({ key }) => key === "POST /v1/reviews/d1/confirm-type");
+  expect(JSON.parse(String(call?.init?.body))).toEqual({ expected_revision: example.revision });
+});
+
+test("işlenemeyen belge yeniden denenir", async () => {
+  const job = { ...record("d1").latest_job, status: "failed", error_code: "SERVICE_UNAVAILABLE" } as const;
+  showDocument(example, { status: "failed", latest_job: job });
+  const button = await screen.findByRole("button", { name: tr.actions.retry });
+  routes["POST /v1/documents/d1/retry"] = () => error(409, "INVALID_STATE");
+  await userEvent.click(button);
+  expect(await screen.findByText(tr.error.INVALID_STATE)).toBeTruthy();
+  routes["POST /v1/documents/d1/retry"] = () => {
+    routes["GET /v1/documents/d1"] = () => json(record("d1", { status: "queued" }));
+    return json({ document_id: "d1", job_id: "j2", status: "queued" }, 202);
+  };
+  await press(tr.actions.retry);
+  expect(await screen.findByText(tr.document.working)).toBeTruthy();
 });
 
 test("belge bu arada değiştiyse yazılan korunur ve son hâli yüklenebilir", async () => {
