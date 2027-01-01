@@ -1,6 +1,6 @@
 """Belge türünden bağımsız kurallar: zorunlu alan, kanıt, biçim.
 
-Toplam, tevkifat, VKN ve karekod kuralları Sprint 2'dedir (WP-08). O zamana kadar şemanın istediği
+Toplam, tevkifat, VKN ve karekod kuralları Sprint 3'tedir (WP-08). O zamana kadar şemanın istediği
 ama bakılmayan kurallar `unchecked_rules` içinde açıkça bildirilir.
 """
 

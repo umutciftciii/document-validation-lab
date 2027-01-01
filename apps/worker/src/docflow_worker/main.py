@@ -27,7 +27,8 @@ layers = make_layers(settings)
 
 
 # Yeniden denemeyi Dramatiq değil veritabanı yönetir; sayaç worker ölse de korunur (ADR-008).
-@dramatiq.actor(queue_name=QUEUE, actor_name=ACTOR, max_retries=0)
+# Süre sınırı bütün adımların sınırlarının toplamından uzundur.
+@dramatiq.actor(queue_name=QUEUE, actor_name=ACTOR, max_retries=0, time_limit=15 * 60 * 1000)
 def process_document(tenant_id: str, job_id: str) -> None:
     pipeline.process(settings, objects, layers, UUID(tenant_id), UUID(job_id))
 

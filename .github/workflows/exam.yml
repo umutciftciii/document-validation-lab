@@ -1,0 +1,38 @@
+name: Sprint exam
+
+# Not part of the merge gate; started by hand: measures the product's reader and extractor on a public set of
+# English invoices (InvoiceParser Pro, Invoice Extraction Benchmark v1, CC BY 4.0).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exam-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  answer:
+    name: Exam part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      - run: python3 scripts/dev_env.py
+      - run: make exam-engines
+      - run: uv run python -m tests.exam.run answer --set yabanci --ocr-models modeller/models --shard ${{ matrix.part }}/12
+      # The answers can be rescored from these without running the engines again.
+      - if: always()
+        run: tar --create --xz --directory sinav-sonuc . | base64

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from docflow_contracts.types import TableDefinition
 
-from docflow_worker.layers.extraction.grounding import NUMERIC, Row
+from docflow_worker.layers.extraction.grounding import NOT_FOUND, NUMERIC, Row
 from docflow_worker.layers.extraction.reading import WIDE_GAP, Line, Number, Reading, segments
 
 type Span = tuple[float, float]
@@ -34,8 +34,10 @@ def complete(
         if not (inside and any(c.isalpha() for t in inside for c in t.text)):
             continue
         found = cells(index, {name: spans[name] for name in numeric}, reading)
-        row = {name: reading.number_value(number) for name, number in found.items()}
-        if len(row) == len(numeric):
+        if len(found) == len(numeric):
+            # Modelin hiçbir satırda bulamadığı sütun eklenen satırda da vardır ve boştur.
+            row: Row = dict.fromkeys((c.name for c in table.columns), NOT_FOUND)
+            row |= {name: reading.number_value(number) for name, number in found.items()}
             first = segments(inside)[0]
             row[texts[0]] = reading.text_value([*first, *continued(index, first, reading)])
             known[index] = row
