@@ -11,7 +11,7 @@ from docflow_contracts.types import Classification, DocumentText
 from docflow_worker.layers.classification.invoice import PROFORMA, says_proforma
 from docflow_worker.layers.classification.page import lines
 from docflow_worker.layers.classification.title import title_type
-from docflow_worker.model_service import SECONDS, AnswerInvalid, ModelService
+from docflow_worker.model_service import AnswerInvalid, ModelService
 
 # Modele yakın türler de sunulur; yalnızca "invoice" ve "other" sorulunca hepsi faturaya benzer.
 TYPES = (
@@ -21,6 +21,7 @@ TYPES = (
 )
 LONGEST = 60  # satır
 ANSWER_TOKENS = 40
+SECONDS = 120  # yanıt yaklaşık 5 sn sürer; gerisi model başka belgeyle meşgulken bekleme payıdır
 
 
 class LocalClassifier:

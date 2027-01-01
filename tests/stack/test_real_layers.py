@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from tests.samples.generate import MIME, generate
+from tests.samples.others import make_waybill
 
 from .client import Client
 from .conftest import Stack
@@ -23,7 +24,8 @@ OPEN_INTERNET = "import socket; socket.create_connection(('1.1.1.1', 443), timeo
 @pytest.fixture(scope="module", autouse=True)
 def real_layers(stack: Stack) -> Iterator[None]:
     before = dict(stack.values)
-    stack.values |= {"DOCFLOW_OCR_BACKEND": "local", "DOCFLOW_EXTRACTOR_BACKEND": "local"}
+    layers = ("OCR", "CLASSIFIER", "EXTRACTOR")
+    stack.values |= {f"DOCFLOW_{layer}_BACKEND": "local" for layer in layers}
     stack.up("worker")
     yield
     stack.values = before
@@ -42,7 +44,8 @@ def test_uploaded_file_becomes_correct_json(client: Client, admin: Admin, name: 
     assert body["status"] == "needs_review", body
     result = get(client, document, "result").json()
     assert "MOCK_EXTRACTOR" not in result["reasons"]
-    assert "mock" not in result["versions"]["ocr"] + result["versions"]["extractor"]
+    assert "DOCUMENT_TYPE_UNCERTAIN" not in result["reasons"]
+    assert not [version for version in result["versions"].values() if "mock" in str(version)]
 
     cells = flat(result)
     answers = {path: cell.value for path, cell in sample.fields.items()}
@@ -65,6 +68,19 @@ def test_uploaded_file_becomes_correct_json(client: Client, admin: Admin, name: 
     reasons, raw = extraction(admin, document)
     assert "QR_MISMATCH" not in reasons
     assert ("QR_MISMATCH" in raw["unchecked_rules"]) is (sample.invoice.qr is None)
+
+
+def test_document_that_only_mentions_an_invoice_is_not_extracted(
+    client: Client, admin: Admin
+) -> None:
+    """T03: "fatura" sözcüğü geçen irsaliye fatura sayılmaz."""
+    document = upload(client, make_waybill("Fatura No: SYN-2026-0001")[0])
+    body = finished(client, document, READY)
+    assert (body["status"], body["document_type"]) == ("needs_review", "other")
+    assert extraction(admin, document)[0] == [
+        "REVIEW_REQUIRED_BY_POLICY",
+        "UNSUPPORTED_DOCUMENT_TYPE",
+    ]
 
 
 def plain(value: object, kind: str) -> object:

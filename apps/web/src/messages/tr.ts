@@ -183,6 +183,7 @@ export const tr = {
     QR_MISMATCH: "Karekod ile belgedeki değer farklı.",
     OWN_TAX_ID_AS_SUPPLIER: "Satıcı olarak sizin vergi numaranız okundu; alıcı ile satıcı karışmış olabilir.",
     UNSUPPORTED_DOCUMENT_TYPE: "Belge, Flow'un işlediği türde değil.",
+    DOCUMENT_TYPE_UNCERTAIN: "Belgenin türü kesin anlaşılamadı; Flow'un türünde sayıldı. Türünü denetleyin.",
     MOCK_EXTRACTOR: "Deneme çıkarıcısı kullanıldı; değerler gerçek bir okumaya dayanmaz.",
   } satisfies Record<ReasonCode, string>,
   error: {

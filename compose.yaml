@@ -163,8 +163,9 @@ services:
     command: [dramatiq, docflow_worker.main, --processes, "1", --threads, "1", --worker-shutdown-timeout, "30000", --skip-logging]
     environment:
       <<: *app-env
-      # Deneme katmanları (`mock`) yalnızca sentetik setin belgelerini tanır; ikisi birlikte seçilir.
+      # Deneme katmanları (`mock`) yalnızca sentetik setin belgelerini tanır; üçü birlikte seçilir.
       DOCFLOW_OCR_BACKEND: ${DOCFLOW_OCR_BACKEND:-local}
+      DOCFLOW_CLASSIFIER_BACKEND: ${DOCFLOW_CLASSIFIER_BACKEND:-local}
       DOCFLOW_EXTRACTOR_BACKEND: ${DOCFLOW_EXTRACTOR_BACKEND:-local}
       # Dolu worker sıradaki işi rezerve etmesin.
       dramatiq_queue_prefetch: "1"
