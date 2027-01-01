@@ -19,7 +19,7 @@ from docflow_contracts.types import (
     TableDefinition,
 )
 
-from docflow_worker.layers.extraction.reading import Number, Reading, Token
+from docflow_worker.layers.extraction.reading import Number, Reading, Token, fold
 
 NOT_FOUND = FieldValue.missing("not_found")
 UNPROVEN = FieldValue.missing("extraction_failed")
@@ -103,13 +103,15 @@ def ground_rows(
         if line is None:
             continue
         row: Row = dict.fromkeys((c.name for c in table.columns), NOT_FOUND)
+        beside = {fold(str(value)) for name, value in answer.items() if name not in row}
         # Önce metinler: `Vida M8 2 adet` içindeki sayılar miktar sanılmaz.
         used: set[Token] = set()
         for name, places in texts.items():
             near = [place for place in places if abs(place[0] - line) <= 3]
             closest = min(near, key=lambda place: abs(place[0] - line), default=None)
-            row[name] = reading.text_value(closest[1]) if closest else UNPROVEN
-            used.update(closest[1] if closest else ())
+            tokens = without_unit(closest, beside, reading) if closest else []
+            row[name] = reading.text_value(tokens) if tokens else UNPROVEN
+            used.update(tokens)
         for column in table.columns:
             if column.name not in given or column.type == "string":
                 continue
@@ -122,6 +124,20 @@ def ground_rows(
         rows.append((line, row))
         start = line + 1
     return rows
+
+
+def without_unit(
+    place: tuple[int, list[Token]], beside: Collection[str], reading: Reading
+) -> list[Token]:
+    """`5 AD Oluklu koli` satırında `5` ve `AD` ayrıca yanıtlanan değerlerdir; metne katılmaz."""
+    line, tokens = place
+    numbers = {n.tokens[-1] for n in reading.numbers if n.line == line}
+    if len(tokens) > 2 and tokens[0] in numbers and fold(tokens[1].text) in beside:
+        return tokens[2:]
+    before = reading.lines[line].index(tokens[0]) - 1
+    if len(tokens) > 1 and before >= 0 and fold(tokens[0].text) in beside:
+        return tokens[1:] if reading.lines[line][before] in numbers else tokens
+    return tokens
 
 
 def row_line(

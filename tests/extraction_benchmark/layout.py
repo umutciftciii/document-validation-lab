@@ -62,7 +62,7 @@ def header(reading: Reading, lines: list[Line]) -> Row:
 
 
 def line_item(reading: Reading, line: int, amount: Number) -> Row:
-    pair = invoice.factors(amount, [n for n in reading.numbers if n.line == line])
+    pair = next(invoice.factors(amount, [n for n in reading.numbers if n.line == line]), None)
     if pair is None:
         raise ValueError("tutarı doğrulanmamış satır")
     # Miktar tam sayıdır; ikisi de öyleyse küçük olandır.

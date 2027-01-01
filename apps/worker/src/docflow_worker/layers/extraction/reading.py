@@ -18,6 +18,15 @@ from docflow_contracts.types import BBox, DocumentText, Evidence, FieldValue, Wo
 
 CURRENCIES = {"tl": "TRY", "₺": "TRY", "lira": "TRY", "lirası": "TRY", "€": "EUR", "euro": "EUR"}
 CURRENCIES |= {"avro": "EUR", "$": "USD", "dolar": "USD", "£": "GBP", "sterlin": "GBP"}
+CURRENCIES |= {"us$": "USD", "c$": "CAD", "ca$": "CAD", "a$": "AUD", "au$": "AUD", "nz$": "NZD"}
+CURRENCIES |= {"n$": "NAD", "r": "ZAR", "r$": "BRL", "hk$": "HKD", "s$": "SGD", "₹": "INR"}
+CURRENCIES |= {"zł": "PLN", "₽": "RUB", "₴": "UAH", "₦": "NGN", "₪": "ILS", "₩": "KRW"}
+# Birden çok ülkenin kullandığı simge, ancak ülkenin adı da belgede basılıysa kabul edilir.
+SHARED = {
+    "k": {"ZMW": "zambia", "PGK": "guinea", "MMK": "myanmar"},
+    "kr": {"SEK": "sweden sverige", "NOK": "norway norge", "DKK": "denmark danmark"},
+    "$": {"CAD": "canada", "AUD": "australia", "NZD": "zealand", "SGD": "singapore"},
+}
 MONTHS = {
     name: number
     for names in (
@@ -86,6 +95,10 @@ def fold(text: str) -> str:
     """Karşılaştırma biçimi: küçük harf, aksansız, yalnızca harf ve rakam."""
     text = text.replace("İ", "i").replace("I", "ı").lower().replace("ı", "i")
     return "".join(c for c in unicodedata.normalize("NFKD", text) if c.isalnum())
+
+
+def is_currency(text: str) -> bool:
+    return text.lower() in CURRENCIES or text in CURRENCIES.values()
 
 
 def split_label(word: Word) -> list[Word]:
@@ -221,7 +234,7 @@ class Reading:
             parts = [token]
             for following in line[position + 1 :]:
                 more = CURRENCY_MARK.sub("", following.text)
-                near = following.box[0] - parts[-1].box[2] < 0.9 * token.height
+                near = following.box[0] - parts[-1].box[2] < WIDE_GAP * token.height
                 if not (near and THOUSANDS.fullmatch(more)):
                     break
                 parts.append(following)
@@ -276,9 +289,42 @@ class Reading:
             return None
         for token in (token for line in self.lines for token in line):
             mark = re.sub(r"[\d.,'()\-%:;]", "", token.text).replace("İ", "i").lower()
-            if CURRENCIES.get(mark, mark.upper()) == code:
+            countries = SHARED.get(mark, {}).get(code, "").split()
+            printed = any(country in line for country in countries for line in self._folded)
+            if (printed or CURRENCIES.get(mark, mark.upper()) == code) and self._clear(token):
                 return self.value(code, [token])
-        return None
+        return self._only_currency()
+
+    def _only_currency(self) -> FieldValue | None:
+        """Model simgeyi yanlış adlandırabilir (N$ → NZD); tutarların yanında tek simge varsa odur.
+
+        Birden çok ülkenin kullandığı simge ve belirsiz € tek başına yetmez.
+        """
+        found: dict[str, list[Token]] = {}
+        unclear = 0
+        for line in self.lines:
+            for index, token in enumerate(line):
+                near = line[max(index - 1, 0) : index + 2]
+                if not any(re.search(r"\d[.,]\d\d(?!\d)", other.text) for other in near):
+                    continue
+                mark = re.sub(r"[\d.,'()\-%:;]", "", token.text).lower()
+                if not self._clear(token):
+                    unclear += 1
+                elif mark in CURRENCIES and mark not in SHARED:
+                    found.setdefault(CURRENCIES[mark], []).append(token)
+        if len(found) != 1:
+            return None
+        [(code, tokens)] = found.items()
+        # Aynı ₺ bir tutarda € okunmuş olabilir; öbür tutarların çoğunda ₺ varsa belge liradır.
+        # Tek tük simge ise okuma hatası olabilir.
+        return self.value(code, tokens[:1]) if len(tokens) >= 3 * max(unclear, 1) else None
+
+    def _clear(self, token: Token) -> bool:
+        """OCR'ın harf listesinde ₺ yoktur, onu € okuyabilir; Türkçe taramadaki € belirsizdir."""
+        if "€" not in token.text or self._sources[token.page] != "ocr":
+            return True
+        letters = sum(c in "ğışĞİŞ" for line in self.lines for t in line for c in t.text)
+        return letters < 3
 
     def find_text(self, answer: object, start: int = 0) -> list[tuple[int, list[Token]]]:
         """Harf ve rakamları aynı olan yerler. Yoksa, rakamları aynı kalan en yakın yazım."""

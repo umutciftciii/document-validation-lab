@@ -12,6 +12,7 @@ import io
 import json
 import math
 import os
+import re
 import resource
 import sys
 from importlib.resources import files
@@ -174,6 +175,11 @@ class Ocr:
         letters = files(__package__).joinpath("latin_letters.txt").read_text(encoding="utf-8")
         self.letters = ["", *letters.split("\n"), " "]  # ilki CTC boşluğu
 
+    def dotless(self, scores: Any) -> float:
+        """Modelin i dediği adımda ı harfinin payı."""
+        dotted, dotless = (float(scores[self.letters.index(letter)]) for letter in "iı")
+        return dotless / (dotted + dotless)
+
     def lines(self, image: Any) -> list[Any]:
         """Yazı satırlarının dört köşesi (sol üstten saat yönünde), yukarıdan aşağıya."""
         import cv2
@@ -230,6 +236,11 @@ class Ocr:
         pixels[0, :, :, :used] = small.transpose(2, 0, 1) / 127.5 - 1
         [scores] = self.recognizer.run(None, {"x": pixels})
         letters = decode(scores[0], self.letters)
+        for index, (letter, at, confidence) in enumerate(letters):
+            if letter == "i" and is_dotless(
+                small.min(axis=2), (at + 0.5) * full / scores.shape[1], self.dotless(scores[0, at])
+            ):
+                letters[index] = "ı", at, confidence
 
         size = numpy.array([image.shape[1], image.shape[0]])
         across, down = corners[1] - corners[0], corners[3] - corners[0]
@@ -246,10 +257,11 @@ class Ocr:
             low, high = points.min(axis=0) / size, points.max(axis=0) / size
             return float(low[0]), float(low[1]), float(high[0]), float(high[1])
 
-        words = []
+        words: list[Word] = []
         for part in split_letters(letters):
             text = "".join(letter for letter, _, _ in part)
             confidence = min(score for _, _, score in part)
+            text = lira(text, str(words[-1]["text"]) if words else "")
             words.append(make_word(text, place(part[0][1], part[-1][1] + 1), confidence))
         return words
 
@@ -258,6 +270,11 @@ class Ocr:
 
 
 type Letter = tuple[str, int, float]
+LIRA_READINGS = frozenset("tξε±")
+AMOUNT = re.compile(r"[\d.,]*\d[.,]\d\d")
+DOTLESS_SHARE = 0.05
+DOT_INK = 0.1  # boşluğun üstündeki koyuluk; 1 yazının kendi rengidir
+SAME_LETTER = {"ș": "ş", "Ș": "Ş"}  # alttan virgüllü Rumence harf, Türkçe cedilla yerine
 
 
 def decode(scores: Any, letters: list[str]) -> list[Letter]:
@@ -266,9 +283,48 @@ def decode(scores: Any, letters: list[str]) -> list[Letter]:
     found, previous = [], 0
     for step, index in enumerate(best):
         if index not in (0, previous):
-            found.append((letters[index], step, float(scores[step, index])))
+            letter = SAME_LETTER.get(letters[index], letters[index])
+            found.append((letter, step, float(scores[step, index])))
         previous = index
     return found
+
+
+def is_dotless(line: Any, x: float, share: float) -> bool:
+    """Model seyrek gördüğü ı harfini i sayabilir; kararsızsa gövdenin üstünde nokta aranır.
+
+    `line` 48 piksel yüksekliğinde gri satır, `x` harfin yeridir. Gerçek i'de `share` sıfırdır.
+    """
+    import numpy
+
+    if share < DOTLESS_SHARE:
+        return False
+    dark, light = numpy.percentile(line, (2, 90))
+    left = max(int(x) - 10, 0)
+    ink = ((light - line[:, left : int(x) + 11]) / max(light - dark, 1)).clip(0, 1)
+    stems = ink[22:34].mean(axis=0) - abs(numpy.arange(ink.shape[1]) + left + 0.5 - x) / 60
+    stem = int(stems.argmax())
+    column = ink[:, max(stem - 1, 0) : stem + 2].max(axis=1)
+    top = 26
+    while top > 0 and column[top - 1] > 0.5 * ink[22:34, stem].mean():
+        top -= 1
+    gap = 1.0
+    dot = 0.0
+    for value in column[max(top - 13, 0) : top][::-1]:
+        gap = min(gap, float(value))
+        dot = max(dot, float(value) - gap)
+    return dot < DOT_INK
+
+
+def lira(text: str, before: str) -> str:
+    """Modelin harf listesinde ₺ yoktur; tutarın yanındaki ₺ bu işaretlerden biri olarak okunur.
+
+    € de olabilir, ama gerçek euro da öyle okunur; o yüzden € değiştirilmez.
+    """
+    if text in LIRA_READINGS and AMOUNT.fullmatch(before):
+        return "₺"
+    if text[0] in LIRA_READINGS and AMOUNT.fullmatch(text[1:]):
+        return "₺" + text[1:]
+    return text
 
 
 def split_letters(letters: list[Letter]) -> list[list[Letter]]:
