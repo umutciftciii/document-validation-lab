@@ -8,7 +8,7 @@ import threading
 from typing import Any
 
 import redis
-from docflow_core.settings import Settings
+from docflow_core.settings import QueueSettings
 from dramatiq.middleware import Middleware
 
 logger = logging.getLogger(__name__)
@@ -21,14 +21,14 @@ def key() -> str:
     return f"docflow:worker:{socket.gethostname()}"
 
 
-def connect(settings: Settings) -> redis.Redis:
+def connect(settings: QueueSettings) -> redis.Redis:
     return redis.Redis.from_url(
         settings.queue_url.get_secret_value(), socket_connect_timeout=2, socket_timeout=2
     )
 
 
 class Heartbeat(Middleware):
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: QueueSettings) -> None:
         self.client = connect(settings)
         self.stopped = threading.Event()
 

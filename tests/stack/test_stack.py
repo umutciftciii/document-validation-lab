@@ -16,7 +16,17 @@ from .conftest import SECRETS, Stack, eventually
 
 pytestmark = pytest.mark.stack
 
-SERVICES = {"postgres", "valkey", "seaweedfs", "api", "worker", "dispatcher", "web", "model"}
+SERVICES = {
+    "postgres",
+    "valkey",
+    "seaweedfs",
+    "api",
+    "worker",
+    "dispatcher",
+    "webhooks",
+    "web",
+    "model",
+}
 
 
 def valkey(stack: Stack) -> redis.Redis:
@@ -62,7 +72,7 @@ def test_ports_are_published_on_localhost_only(stack: Stack) -> None:
 
 def test_application_containers_are_restricted(stack: Stack) -> None:
     for container in stack.containers():
-        if container["Service"] not in {"api", "worker", "dispatcher", "web"}:
+        if container["Service"] not in {"api", "worker", "dispatcher", "webhooks", "web"}:
             continue
         raw = subprocess.check_output(["docker", "inspect", container["ID"]])  # noqa: S603, S607
         info = json.loads(raw)[0]

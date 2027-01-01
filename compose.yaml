@@ -137,7 +137,9 @@ services:
       dockerfile: infra/docker/python.Dockerfile
       args: {PACKAGE: docflow-api}
     command: [uvicorn, --factory, "docflow_api.main:app", --host, 0.0.0.0, --port, "8000", --no-access-log, --no-server-header]
-    environment: *app-env
+    environment:
+      <<: *app-env
+      DOCFLOW_WEBHOOK_KEY: ${DOCFLOW_WEBHOOK_KEY:?}
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -222,6 +224,33 @@ services:
       retries: 6
       start_period: 10s
       start_interval: 1s
+
+  # İnternete çıkan tek servis. Nesne deposuna ve modele erişimi yoktur.
+  webhooks:
+    <<: *hardened
+    image: docflow-worker
+    pull_policy: never
+    command: [dramatiq, docflow_worker.webhook_main, --processes, "1", --threads, "8", --worker-shutdown-timeout, "30000", --skip-logging]
+    environment:
+      DOCFLOW_DATABASE_URL: postgresql://docflow_app:${DOCFLOW_APP_PASSWORD:?}@postgres:5432/docflow
+      DOCFLOW_QUEUE_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/0
+      DOCFLOW_WEBHOOK_KEY: ${DOCFLOW_WEBHOOK_KEY:?}
+      DOCFLOW_PUBLIC_API_URL: ${DOCFLOW_PUBLIC_API_URL:-http://localhost:8000}
+      DOCFLOW_WEBHOOK_PRIVATE_HOSTS: ${DOCFLOW_WEBHOOK_PRIVATE_HOSTS:-}
+      DOCFLOW_LOG_LEVEL: ${DOCFLOW_LOG_LEVEL:-INFO}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      valkey: {condition: service_healthy}
+      worker: {condition: service_started} # imajı worker derler
+    healthcheck:
+      test: [CMD, python, -m, docflow_worker.health]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+      start_interval: 1s
+    mem_limit: 512m
+    stop_grace_period: 40s
 
   web:
     <<: *hardened

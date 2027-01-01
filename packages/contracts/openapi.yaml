@@ -630,7 +630,8 @@ paths:
       tags: [Webhooks]
       operationId: listWebhooks
       summary: Webhook hedeflerini listele
-      x-sprint: 2
+      x-sprint: 3
+      x-ready: true
       x-scope: webhooks:manage
       x-roles: [owner, admin, developer]
       parameters:
@@ -655,7 +656,11 @@ paths:
       tags: [Webhooks]
       operationId: createWebhook
       summary: Webhook hedefi ekle
-      x-sprint: 2
+      description: |
+        Çalışma alanı başına en çok 10 hedef. Adres 443 veya 8443 portunda olmalıdır; kullanıcı
+        bilgisi ve `#` içeremez. İç ağ adreslerine gönderim yapılmaz.
+      x-sprint: 3
+      x-ready: true
       x-scope: webhooks:manage
       x-roles: [owner, admin, developer]
       parameters:
@@ -692,13 +697,16 @@ paths:
                   secret: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationError'}
   /v1/webhooks/{webhook_id}:
     delete:
       tags: [Webhooks]
       operationId: deleteWebhook
       summary: Webhook hedefini kaldır
-      x-sprint: 2
+      description: Bekleyen teslimatlar ve teslimat geçmişi de silinir.
+      x-sprint: 3
+      x-ready: true
       x-scope: webhooks:manage
       x-roles: [owner, admin, developer]
       parameters:
@@ -714,7 +722,10 @@ paths:
       tags: [Webhooks]
       operationId: listWebhookDeliveries
       summary: Teslimat denemeleri
-      x-sprint: 2
+      description: |
+        Her deneme ayrı kayıttır. `failed` denemeden sonra yenisi açılır; `dead` son denemedir.
+      x-sprint: 3
+      x-ready: true
       x-scope: webhooks:manage
       x-roles: [owner, admin, developer]
       parameters:
@@ -842,7 +853,7 @@ webhooks:
     post:
       operationId: receiveDocumentEvent
       summary: Müşterinin sunucusuna gönderilen belge olayı
-      x-sprint: 2
+      x-sprint: 3
       security: []
       parameters:
         - name: X-DocFlow-Event-Id
@@ -1468,7 +1479,7 @@ components:
         created_at: {type: string, format: date-time}
     WebhookDelivery:
       type: object
-      required: [id, event_id, event_type, attempt, status, http_status, next_retry_at, created_at]
+      required: [id, event_id, event_type, attempt, status, http_status, error, next_retry_at, created_at]
       properties:
         id: {type: string, format: uuid}
         event_id: {type: string, format: uuid}
@@ -1476,7 +1487,14 @@ components:
         attempt: {type: integer, minimum: 1, maximum: 5}
         status: {type: string, enum: [pending, delivered, failed, dead]}
         http_status: {type: [integer, 'null']}
-        next_retry_at: {type: [string, 'null'], format: date-time}
+        error:
+          type: [string, 'null']
+          enum: [timeout, connection_failed, address_not_allowed, null]
+          description: Yanıt alınamadıysa nedeni
+        next_retry_at:
+          type: [string, 'null']
+          format: date-time
+          description: Bekleyen denemenin en erken gönderim zamanı
         created_at: {type: string, format: date-time}
     WebhookPayload:
       type: object

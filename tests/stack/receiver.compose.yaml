@@ -1,0 +1,21 @@
+# Yalnızca test_webhook_delivery.py: aynı ağda bir alıcı ve ona güvenen gönderici.
+services:
+  receiver:
+    image: docflow-worker
+    pull_policy: never
+    command: [python, /receiver.py]
+    volumes:
+      - ${RECEIVER_SCRIPT:?}:/receiver.py:ro
+      - ${RECEIVER_CERTS:?}:/certs:ro
+    networks:
+      default:
+        aliases: [alici.test, ic-ag.test]
+    healthcheck:
+      test: [CMD, test, -e, /tmp/requests]
+      interval: 1s
+      retries: 30
+  webhooks:
+    environment:
+      SSL_CERT_FILE: /certs/cert.pem
+      DOCFLOW_WEBHOOK_PRIVATE_HOSTS: alici.test
+    volumes: ["${RECEIVER_CERTS:?}:/certs:ro"]

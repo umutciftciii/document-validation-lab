@@ -6,6 +6,7 @@ from uuid import UUID
 
 from docflow_contracts.types import FieldValue
 from docflow_core.revisions import Revision, write_revision
+from docflow_core.webhooks import emit
 from docflow_validation.basic import VALIDATOR_REASONS, BasicValidator
 from fastapi import APIRouter, Depends
 from psycopg.rows import class_row
@@ -69,7 +70,7 @@ def review_document(
             raise ApiError(409, "INVALID_STATE", "Desteklenmeyen belge yalnızca reddedilebilir.")
         edits = _save(connection, principal, last, body)
         if body.action in DECISIONS:
-            _decide(connection, principal, document_id, body)
+            _decide(connection, principal, last, body)
         principal.audit(
             connection,
             f"document.{DECISIONS.get(body.action, 'corrected')}",
@@ -135,13 +136,13 @@ def _save(
 
 
 def _decide(
-    connection: Connection, principal: Principal, document_id: UUID, body: ReviewRequest
+    connection: Connection, principal: Principal, last: Latest, body: ReviewRequest
 ) -> None:
     status = DECISIONS[body.action]
     approved = body.action == "approve"
     values: dict[str, Any] = {
         "status": status,
-        "document": document_id,
+        "document": last.document_id,
         "approved": approved,
         "by": principal.actor_id if approved and principal.actor_type == "user" else None,
         "reason": body.reason,
@@ -157,6 +158,7 @@ def _decide(
         "UPDATE document SET status = %(status)s, updated_at = now() WHERE id = %(document)s",
         values,
     )
+    emit(connection, principal.tenant_id, last.document_id, last.job_id, status)
 
 
 @router.get("/changes")
