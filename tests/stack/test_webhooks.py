@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from .client import PDF, SPEC, A, B, Client, assert_matches_contract, code, readable_pdf
-from .conftest import eventually
+from .conftest import Stack, eventually
 from .test_processing import Admin, finished, upload
 from .test_reviews import review
 
@@ -22,6 +22,14 @@ OPEN_JOBS = (
     " WHERE j.status IN ('queued', 'running')"
 )
 URL = "https://alici.invalid/olay?belirtec=gizli"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_sender(stack: Stack) -> Iterator[None]:
+    """Burada kayda bakılır; gönderim test_webhook_delivery.py'dedir."""
+    stack.compose("stop", "webhooks")
+    yield
+    stack.compose("start", "webhooks")
 
 
 @pytest.fixture(autouse=True)

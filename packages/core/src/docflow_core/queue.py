@@ -14,6 +14,8 @@ from dramatiq.middleware import AgeLimit, Middleware, Retries, TimeLimit
 from docflow_core.settings import QueueSettings
 
 QUEUE = "documents"
+WEBHOOK_QUEUE = "webhooks"
+WEBHOOK_ACTOR = "deliver_webhook"
 NAMESPACE = "docflow:queue"
 HEARTBEAT_TIMEOUT_MS = 60_000
 # Ölen worker'ın işini geri koyan bakım, her komutta bu olasılıkla (milyonda) çalışır.
@@ -25,6 +27,7 @@ TIME_LIMIT_MS = 600_000
 def make_broker(
     settings: QueueSettings,
     *extra: Middleware,
+    queue: str = QUEUE,
     namespace: str = NAMESPACE,
     heartbeat_timeout_ms: int = HEARTBEAT_TIMEOUT_MS,
 ) -> RedisBroker:
@@ -40,14 +43,14 @@ def make_broker(
             *extra,
         ],
     )
-    broker.declare_queue(QUEUE)
+    broker.declare_queue(queue)
     return broker
 
 
-def send(broker: dramatiq.Broker, actor: str, *identifiers: UUID) -> None:
+def send(broker: dramatiq.Broker, actor: str, *identifiers: UUID, queue: str = QUEUE) -> None:
     broker.enqueue(
         dramatiq.Message(
-            queue_name=QUEUE,
+            queue_name=queue,
             actor_name=actor,
             args=tuple(str(i) for i in identifiers),
             kwargs={},

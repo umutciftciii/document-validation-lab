@@ -22,6 +22,22 @@ class DispatcherSettings(QueueSettings):
     dispatcher_database_url: SecretStr
 
 
+class WebhookSettings(QueueSettings):
+    """İnternete çıkan göndericiye nesne deposu bilgisi verilmez."""
+
+    database_url: SecretStr
+    webhook_key: SecretStr
+    # Bildirimdeki `result_url` bununla kurulur.
+    public_api_url: str
+    # İç ağda olmasına izin verilen alıcı adları, virgülle. Boşken iç ağa hiç istek gitmez.
+    webhook_private_hosts: str = ""
+
+    @property
+    def allowed_private_hosts(self) -> frozenset[str]:
+        names = (name.strip().lower() for name in self.webhook_private_hosts.split(","))
+        return frozenset(name for name in names if name)
+
+
 class Settings(QueueSettings):
     database_url: SecretStr
     s3_endpoint_url: str

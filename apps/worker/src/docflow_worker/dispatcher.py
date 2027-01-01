@@ -1,6 +1,7 @@
 """Outbox göndericisi: `python -m docflow_worker.dispatcher`.
 
-Bekleyen işleri kuyruğa koyar; kuyrukta kaybolan veya worker'ı ölen işi yeniden gönderir. Bütün
+Bekleyen işleri ve vadesi gelen webhook denemelerini kuyruğa koyar; kuyrukta kaybolan veya
+worker'ı ölen işi yeniden gönderir. Bütün
 tenant'ları görür, bu yüzden belge açan worker'dan ayrı süreçte ve yalnızca outbox ile iş
 kilitlerini okuyabilen `docflow_dispatcher` rolüyle çalışır.
 
@@ -20,7 +21,7 @@ from typing import Any
 import dramatiq
 import psycopg
 from docflow_core.logs import configure_logging
-from docflow_core.queue import make_broker, send
+from docflow_core.queue import WEBHOOK_ACTOR, WEBHOOK_QUEUE, make_broker, send
 from docflow_core.settings import DispatcherSettings
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,15 @@ WHERE (j.status = 'queued' AND o.dispatched_at < now()
 LIMIT %(batch)s
 FOR UPDATE OF o SKIP LOCKED
 """
+# Mesajı kaybolan veya göndericisi ölen deneme beş dakika sonra yeniden gönderilir.
+DUE = """
+SELECT id, tenant_id FROM webhook_delivery
+WHERE status = 'pending' AND next_retry_at <= now()
+  AND (dispatched_at IS NULL OR dispatched_at < now() - interval '5 minutes')
+  AND (locked_until IS NULL OR locked_until < now())
+ORDER BY next_retry_at LIMIT %(batch)s
+FOR UPDATE SKIP LOCKED
+"""
 
 
 def dispatch(connection: psycopg.Connection[Any], broker: dramatiq.Broker, query: str) -> int:
@@ -69,14 +79,31 @@ def dispatch(connection: psycopg.Connection[Any], broker: dramatiq.Broker, query
     return len(rows)
 
 
+def dispatch_webhooks(connection: psycopg.Connection[Any], broker: dramatiq.Broker) -> int:
+    with connection.transaction():
+        rows = connection.execute(DUE, {"batch": BATCH}).fetchall()
+        for delivery_id, tenant_id in rows:
+            send(broker, WEBHOOK_ACTOR, tenant_id, delivery_id, queue=WEBHOOK_QUEUE)
+        connection.execute(
+            "UPDATE webhook_delivery SET dispatched_at = now() WHERE id = ANY(%s)",
+            [[row[0] for row in rows]],
+        )
+    return len(rows)
+
+
 def run(settings: DispatcherSettings, stopped: threading.Event) -> None:
     broker = make_broker(settings)
+    broker.declare_queue(WEBHOOK_QUEUE)
     url = settings.dispatcher_database_url.get_secret_value()
     while not stopped.is_set():
         try:
             with psycopg.connect(url, autocommit=True, connect_timeout=5) as connection:
                 while not stopped.is_set():
-                    sent = dispatch(connection, broker, NEW) + dispatch(connection, broker, LOST)
+                    sent = (
+                        dispatch(connection, broker, NEW)
+                        + dispatch(connection, broker, LOST)
+                        + dispatch_webhooks(connection, broker)
+                    )
                     ALIVE.touch()
                     if sent < BATCH:
                         stopped.wait(INTERVAL_SECONDS)
