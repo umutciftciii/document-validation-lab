@@ -7,6 +7,7 @@ import type {
   ExtractionResult,
   Flow,
   Session,
+  TenantSettings,
 } from "@/lib/contract";
 import { tr } from "@/messages/tr";
 
@@ -80,6 +81,13 @@ export const api = {
   document: (id: string, signal: AbortSignal) => request<DocumentRecord>(documentPath(id), { signal }),
   result: (id: string, signal: AbortSignal) =>
     request<ExtractionResult>(`${documentPath(id)}/result`, { signal }),
+  settings: (signal: AbortSignal) => request<TenantSettings>("/v1/tenant/settings", { signal }),
+  saveSettings: (settings: TenantSettings, csrfToken: string) =>
+    request<TenantSettings>("/v1/tenant/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify(settings),
+    }),
   upload: (file: File, flowId: string, key: string, csrfToken: string) => {
     const body = new FormData();
     body.set("flow_id", flowId);

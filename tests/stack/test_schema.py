@@ -193,6 +193,15 @@ def test_cannot_write_into_other_tenant(app: Connection, documents: dict[UUID, U
         assert changed.rowcount == 0
 
 
+def test_own_tax_ids_change_only_in_context(app: Connection, admin: Connection) -> None:
+    with tenant_transaction(app, A):
+        changed = app.execute("UPDATE tenant SET tax_ids = '{1234567890}'")
+        assert changed.rowcount == 1
+    rows = admin.execute("SELECT id, tax_ids FROM tenant WHERE id = ANY(%s)", [[A, B]]).fetchall()
+    assert dict(rows) == {A: ["1234567890"], B: []}
+    admin.execute("UPDATE tenant SET tax_ids = '{}'")
+
+
 def test_cross_tenant_foreign_key_is_rejected(
     admin: Connection, documents: dict[UUID, UUID]
 ) -> None:
@@ -216,6 +225,7 @@ def test_cross_tenant_foreign_key_is_rejected(
         "SELECT password_hash FROM user_account",
         "SELECT * FROM outbox_event",
         "INSERT INTO tenant (name) VALUES ('x')",
+        "UPDATE tenant SET name = 'x'",
         "ALTER TABLE document DISABLE ROW LEVEL SECURITY",
         "SET ROLE docflow_owner",
         "SET ROLE docflow_auth",

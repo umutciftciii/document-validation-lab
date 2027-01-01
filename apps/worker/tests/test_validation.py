@@ -128,3 +128,18 @@ def test_tax_id(number: str, valid: bool) -> None:
 def test_foreign_tax_id_is_not_called_checked() -> None:
     result = validate(("600.00", "400.00"), supplier_tax_id="DE123456789")
     assert "TAX_ID_INVALID" in result.unchecked_rules
+
+
+@pytest.mark.parametrize(
+    ("number", "marked"), [("1234567890", True), ("123 456 78 90", True), ("0000696379", False)]
+)
+def test_our_own_number_cannot_be_the_supplier(number: str, marked: bool) -> None:
+    extraction = Extraction(fields={"supplier_tax_id": value(number)}, tables={})
+    result = BasicValidator().validate(extraction, INVOICE, {"1234567890", "10000000146"})
+    found = "OWN_TAX_ID_AS_SUPPLIER" in result.fields["supplier_tax_id"].codes
+    assert found is marked
+    assert ("OWN_TAX_ID_AS_SUPPLIER" in result.reasons) is marked
+
+
+def test_without_own_numbers_nobody_is_marked() -> None:
+    assert "OWN_TAX_ID_AS_SUPPLIER" not in validate(("600.00", "400.00")).reasons

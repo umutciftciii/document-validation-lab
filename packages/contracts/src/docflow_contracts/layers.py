@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import BinaryIO, Protocol
 
@@ -56,4 +57,8 @@ class ExtractorAdapter(Protocol):
 class Validator(Protocol):
     version: str
 
-    def validate(self, extraction: Extraction, schema: DocumentSchema) -> ValidatedExtraction: ...
+    def validate(
+        self, extraction: Extraction, schema: DocumentSchema, own_ids: Collection[str] = ()
+    ) -> ValidatedExtraction:
+        """`own_ids`: belgeyi yükleyen kuruluşun kendi numaraları (`tax_ids.normal`)."""
+        ...

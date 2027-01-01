@@ -6,12 +6,13 @@ kural bakılmamış sayılır; boş alanın nedeni zaten ayrıca bildirilir.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from decimal import Decimal, InvalidOperation
 
+from docflow_contracts.tax_ids import is_valid, normal
 from docflow_contracts.types import Extraction, FieldValue, ReasonCode
 
-from docflow_worker.layers.validation.rules import Rule, Verdict
+from docflow_worker.layers.validation.rules import OwnRule, Rule, Verdict
 
 TOLERANCE = Decimal("0.02")  # kuruş yuvarlaması (docs/04)
 LEAST_DIGITS = 5  # yabancı numaralar dahil; daha azı numara değildir
@@ -53,32 +54,23 @@ def line_items(extraction: Extraction) -> Verdict:
     return Verdict.of(abs(sum(known) - net) <= TOLERANCE, "subtotal")
 
 
-def is_vkn(number: str) -> bool:
-    total = 0
-    for index, digit in enumerate(map(int, number[:9])):
-        shifted = (digit + 9 - index) % 10
-        if shifted:
-            total += (shifted * 2 ** (9 - index)) % 9 or 9
-    return -total % 10 == int(number[9])
-
-
-def is_tckn(number: str) -> bool:
-    digits = list(map(int, number))
-    tenth = (sum(digits[0:9:2]) * 7 - sum(digits[1:8:2])) % 10
-    return digits[0] != 0 and digits[9] == tenth and digits[10] == sum(digits[:10]) % 10
-
-
 def tax_id(extraction: Extraction) -> Verdict:
     """10 hane VKN, 11 hane TCKN olarak denetlenir; yabancı numaranın kuralı bilinmez."""
     field = extraction.fields.get("supplier_tax_id")
     if field is None or not isinstance(field.value, str):
         return Verdict.unchecked()
-    number = "".join(field.value.split())
-    if sum(c.isdigit() for c in number) < LEAST_DIGITS:
+    if sum(c.isdigit() for c in field.value) < LEAST_DIGITS:
         return Verdict.of(False, "supplier_tax_id")
-    if not (number.isascii() and number.isdigit() and len(number) in (10, 11)):
+    valid = is_valid(normal(field.value))
+    return Verdict.unchecked() if valid is None else Verdict.of(valid, "supplier_tax_id")
+
+
+def own_tax_id(extraction: Extraction, own_ids: Collection[str]) -> Verdict:
+    """Alış faturasının satıcısı biz olamayız: alıcı ile satıcı karışmıştır."""
+    field = extraction.fields.get("supplier_tax_id")
+    if not own_ids or field is None or not isinstance(field.value, str):
         return Verdict.unchecked()
-    return Verdict.of((is_vkn if len(number) == 10 else is_tckn)(number), "supplier_tax_id")
+    return Verdict.of(normal(field.value) not in own_ids, "supplier_tax_id")
 
 
 RULES: dict[ReasonCode, Rule] = {
@@ -87,3 +79,5 @@ RULES: dict[ReasonCode, Rule] = {
     "PAYABLE_MISMATCH": payable,
     "LINE_ITEMS_MISMATCH": line_items,
 }
+# Şemanın değil, kuruluşun ayarıyla çalışır: numara tanımlıysa bakılır.
+OWN_RULES: dict[ReasonCode, OwnRule] = {"OWN_TAX_ID_AS_SUPPLIER": own_tax_id}
