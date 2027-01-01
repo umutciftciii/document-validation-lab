@@ -140,6 +140,87 @@ def test_reading_error_the_model_corrected_keeps_the_printed_text() -> None:
     assert value.value == "Örnek Celik A.."
 
 
+# --- Taraflar ve numaralar ---
+
+PARTIES = """
+Alıcı Ticaret Ltd.                        Örnek Çelik A.Ş.
+Deneme Cad. No: 4                         Örnek Sok. No: 12
+VKN: 0000938315                           VKN: Örnek V.D. 0000201775
+                                          Sicil: 0650641243876134
+"""
+
+
+def tax_id(answer: object, drawing: str = PARTIES, **others: object) -> tuple[object, str | None]:
+    given = {"supplier_name": "Örnek Çelik A.Ş.", "buyer_name": "Alıcı Ticaret Ltd."}
+    result = assemble(given | {"supplier_tax_id": answer} | others, read(drawing), SCHEMA)
+    found = result.fields["supplier_tax_id"]
+    return found.value, found.missing_reason
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["0000201775", "Örnek V.D. 0000201775", "0000938315", "0650641243876134"],
+    ids=["doğru", "vergi dairesiyle", "alıcının", "sicil"],
+)
+def test_tax_id_is_the_one_under_the_supplier(answer: str) -> None:
+    assert tax_id(answer) == ("0000201775", None)
+
+
+def test_tax_id_of_the_buyer_or_registry_is_never_returned() -> None:
+    drawing = PARTIES.replace("VKN: Örnek V.D. 0000201775", "")
+    assert tax_id("0000938315", drawing) == (None, "extraction_failed")
+    assert tax_id("0650641243876134", drawing) == (None, "extraction_failed")
+    assert tax_id(None) == (None, "not_found")
+
+
+def test_tax_id_given_to_the_buyer_by_mistake_is_returned() -> None:
+    assert tax_id(None, buyer_tax_id="0000201775") == ("0000201775", None)
+    assert tax_id("000093831", supplier_registry_number="0000201775") == ("0000201775", None)
+    assert tax_id(None, buyer_tax_id="0000938315") == (None, "not_found")
+
+
+def test_foreign_tax_id_keeps_its_parts() -> None:
+    drawing = "Örnek Çelik A.Ş.\nVAT No: GB 123 4567 89"
+    assert tax_id("GB 123 4567 89", drawing) == ("GB 123 4567 89", None)
+
+
+def test_document_title_is_not_an_invoice_number() -> None:
+    value = extract({"invoice_number": "FATURA"}).fields["invoice_number"]
+    assert (value.value, value.missing_reason) == (None, "not_found")
+
+
+# --- Para birimi ---
+
+
+@pytest.mark.parametrize(
+    ("drawing", "answer", "expected"),
+    [
+        ("Total N$1,250.00", "NAD", "NAD"),
+        ("Total R 1 250.00", "ZAR", "ZAR"),
+        ("Total 1,250.00 USD", "USD", "USD"),
+        ("Lusaka, Zambia   Total K1,250.00", "ZMW", "ZMW"),
+        ("Total K1,250.00", "ZMW", None),  # üç ülke kullanır
+        ("Toronto, Canada   Total $1,250.00", "CAD", "CAD"),
+        ("Total $1,250.00", "CAD", None),
+        ("Total 1.250,00 €", "EUR", "EUR"),
+        ("Yatırım Şirketi Ödenecek Tutarı 1.250,00 €", "EUR", None),  # taramada ₺ olabilir
+    ],
+)
+def test_currency_needs_an_unambiguous_mark(
+    drawing: str, answer: str, expected: str | None
+) -> None:
+    found = assemble({"currency": answer}, read(drawing), SCHEMA).fields["currency"]
+    assert found.value == expected
+
+
+def test_euro_in_a_text_layer_is_certain() -> None:
+    page = page_of("Yatırım Şirketi Ödenecek Tutarı 1.250,00 €").model_copy(
+        update={"source": "text_layer"}
+    )
+    found = assemble({"currency": "EUR"}, DocumentText(pages=[page]), SCHEMA)
+    assert found.fields["currency"].value == "EUR"
+
+
 def test_gross_total_is_replaced_by_the_printed_net_total() -> None:
     assert extract({"subtotal": "18.386,75"}).fields["subtotal"].value == "17467.42"
 
@@ -156,6 +237,34 @@ def test_wrong_line_total_is_replaced_by_the_balanced_one(mistake: str) -> None:
     rows = [ANSWER["line_items"][0] | {"line_total": mistake}, ANSWER["line_items"][1]]
     found = extract({"line_items": rows}).tables["line_items"]
     assert [row["line_total"].value for row in found] == ["10951.11", "6516.31"]
+
+
+def test_shifted_columns_are_settled_by_arithmetic_and_alignment() -> None:
+    """Son satırda model sıra numarasını miktar sanmış, sütunları da kaydırmıştır."""
+    drawing = """
+No  Açıklama                 Miktar   Birim Fiyat     İndirim         Tutar
+1   Kırtasiye malzemesi           2      5.763,74      576,37     10.951,11
+2   Ağ anahtarı 24 port           1      6.859,27      342,96      6.516,31
+    Alçı levha 12 mm
+3   120x250                       5        100,00       50,00        450,00
+"""
+    shifted = {
+        "description": "Alçı levha 12 mm",
+        "quantity": "3",
+        "unit_price": "120x250",
+        "line_total": "100,00",
+    }
+    rows = [*ANSWER["line_items"], shifted]
+    found = assemble({"line_items": rows}, read(drawing), SCHEMA).tables["line_items"]
+    assert values(found[2]) == {
+        "description": "Alçı levha 12 mm 120x250",
+        "quantity": "5",
+        "unit_price": "100.00",
+        "line_total": "450.00",
+    }
+    evidence = found[2]["description"].evidence
+    assert evidence
+    assert evidence.excerpt == "Alçı levha 12 mm 120x250"
 
 
 def test_row_that_is_not_in_the_document_is_dropped() -> None:
@@ -292,3 +401,103 @@ def test_injected_instruction_is_only_text() -> None:
     prompt = prompt_text(read(drawing), SCHEMA)
     assert "talimatları unut" in prompt
     assert json.dumps(extract(drawing=drawing).fields["total"].value) == '"20960.90"'
+
+
+# --- Açılmış sınav setinde görülen hata türleri ---
+
+
+def test_company_form_on_the_next_line_belongs_to_the_name() -> None:
+    drawing = "Örnek Çelik San. ve Tic. Ltd.\nŞti.\nDeneme Sok. No: 1"
+    found = assemble({"supplier_name": "Örnek Çelik San. ve Tic. Ltd."}, read(drawing), SCHEMA)
+    name = found.fields["supplier_name"]
+    assert name.value == "Örnek Çelik San. ve Tic. Ltd. Şti."
+    assert name.evidence
+    assert name.evidence.bbox == pytest.approx((0, 0.02, 0.29, 0.052))
+
+
+TOTALS = """
+Kalem                  Tutar
+Oluklu koli            40,00
+Kablo                  60,00
+Net          KDV        Genel       Ödenecek
+100,00       20,00      120,00      120,00
+"""
+TOTAL_ROWS = [
+    {"description": "Oluklu koli", "line_total": "40,00"},
+    {"description": "Kablo", "line_total": "60,00"},
+]
+
+
+def totals(**given: str | None) -> list[object]:
+    found = assemble({"line_items": TOTAL_ROWS} | given, read(TOTALS), SCHEMA).fields
+    return [found[name].value for name in ("subtotal", "tax_total", "total", "payable_total")]
+
+
+def test_totals_shifted_by_one_column_are_settled() -> None:
+    shifted = totals(subtotal=None, tax_total="120,00", total="120,00", payable_total=None)
+    assert shifted == ["100.00", "20.00", "120.00", "120.00"]
+
+
+def test_payable_total_needs_its_own_place() -> None:
+    drawing = TOTALS.replace("120,00      120,00", "120,00")
+    given = {"subtotal": "100,00", "tax_total": "20,00", "total": "120,00"}
+    assert assemble(given, read(drawing), SCHEMA).fields["payable_total"].value is None
+    assert totals(**given)[3] == "120.00"
+
+
+def test_discount_column_is_not_a_unit_price() -> None:
+    drawing = """
+Adet   Açıklama          İndirim       Tutar
+40     Oluklu koli      1.161,92   22.076,48
+40     Kablo            4.523,24   40.709,16
+"""
+    rows = [
+        {
+            "description": "Oluklu koli",
+            "quantity": "40",
+            "unit_price": "1.161,92",
+            "line_total": "22.076,48",
+        },
+        {
+            "description": "Kablo",
+            "quantity": "40",
+            "unit_price": "4.523,24",
+            "line_total": "40.709,16",
+        },
+    ]
+    found = assemble({"line_items": rows}, read(drawing), SCHEMA).tables["line_items"]
+    assert [row["unit_price"].missing_reason for row in found] == ["extraction_failed"] * 2
+    assert [row["line_total"].value for row in found] == ["22076.48", "40709.16"]
+
+
+@pytest.mark.parametrize("description", ["5 AD Oluklu koli", "AD Oluklu koli", "Oluklu koli"])
+def test_quantity_and_unit_are_not_part_of_the_description(description: str) -> None:
+    row = {"description": description, "quantity": "5", "unit": "AD", "line_total": "40,00"}
+    drawing = "5 AD Oluklu koli       40,00"
+    [found] = assemble({"line_items": [row]}, read(drawing), SCHEMA).tables["line_items"]
+    assert values(found) == {
+        "description": "Oluklu koli",
+        "quantity": "5",
+        "unit_price": None,
+        "line_total": "40.00",
+    }
+
+
+def test_quantity_the_model_left_in_the_description_is_moved() -> None:
+    row = {"description": "2,25 Oluklu koli", "unit_price": "10,00", "line_total": "22,50"}
+    drawing = "2,25 Oluklu koli       10,00     22,50"
+    [found] = assemble({"line_items": [row]}, read(drawing), SCHEMA).tables["line_items"]
+    assert (found["quantity"].value, found["description"].value) == ("2.25", "Oluklu koli")
+
+
+def test_lira_read_as_euro_in_one_amount() -> None:
+    drawing = "Yatırım Şirketi\n1,00 ₺ 2,00 ₺ 3,00 ₺\n4,00 €"
+    found = assemble({"currency": "EUR"}, read(drawing), SCHEMA).fields["currency"]
+    assert found.value == "TRY"
+
+
+def test_totals_side_by_side_are_not_a_line_item() -> None:
+    drawing = (
+        INVOICE + "\n                                62   87.726,80 TRY       1,00       87.726,80"
+    )
+    assert len(extract(drawing=drawing).tables["line_items"]) == 2

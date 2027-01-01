@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from docflow_contracts.types import TableDefinition
+from docflow_contracts.types import FieldValue, TableDefinition
 
 from docflow_worker.layers.extraction.grounding import NOT_FOUND, NUMERIC, Row
-from docflow_worker.layers.extraction.reading import WIDE_GAP, Line, Number, Reading, segments
+from docflow_worker.layers.extraction.reading import (
+    WIDE_GAP,
+    Line,
+    Number,
+    Reading,
+    is_currency,
+    join,
+    segments,
+)
 
 type Span = tuple[float, float]
 REACH = 0.04  # sayfa genişliğine oranla
@@ -31,7 +39,8 @@ def complete(
         if index in known:
             continue
         inside = [t for t in line if t.box[0] >= left - 0.01 and t.box[2] <= right]
-        if not (inside and any(c.isalpha() for t in inside for c in t.text)):
+        # `87.726,80 TRY` bir ad değildir; toplamlar yan yana basılmış olabilir.
+        if not any(c.isalpha() for t in inside if not is_currency(t.text) for c in t.text):
             continue
         found = cells(index, {name: spans[name] for name in numeric}, reading)
         if len(found) == len(numeric):
@@ -42,6 +51,40 @@ def complete(
             row[texts[0]] = reading.text_value([*first, *continued(index, first, reading)])
             known[index] = row
     return sorted(known.items(), key=lambda item: item[0])
+
+
+def finish_text(
+    lines: list[int], rows: list[Row], reading: Reading, table: TableDefinition
+) -> None:
+    """Sayıları son satırına hizalanmış hücrede, metnin sayılarla aynı satırda kalan devamı eklenir.
+
+    Model bu devamı (`Levha 12 mm` / `120x250`) komşu sütun sanabilir.
+    """
+    for line, row in zip(lines, rows, strict=True):
+        for column in table.columns:
+            value = row[column.name]
+            evidence = value.evidence
+            if column.type != "string" or not (evidence and evidence.bbox):
+                continue
+            x0, y0, x1, y1 = evidence.bbox
+            for index in range(max(line - 2, 0), line + 1):
+                # Dar sütunlu tabloda komşu hücre de aynı parçada olabilir; metin hizasından başlar.
+                aligned = [t for t in reading.lines[index] if t.box[0] >= x0 - 0.01]
+                for part in segments(aligned)[:1]:
+                    box = join(part)
+                    below = part[0].page == evidence.page and box[1] >= y1 - 0.3 * part[0].height
+                    close = box[1] - y1 <= WIDE_GAP * part[0].height
+                    if below and close and abs(box[0] - x0) <= 0.01:
+                        x1, y1 = max(x1, box[2]), box[3]
+                        more = " ".join(token.text for token in part)
+                        raw = f"{evidence.excerpt} {more}"
+                        evidence = evidence.model_copy(
+                            update={"bbox": (x0, y0, x1, y1), "excerpt": raw}
+                        )
+                        row[column.name] = FieldValue(
+                            value=f"{value.value} {more}", raw_value=raw, evidence=evidence
+                        )
+                        value = row[column.name]
 
 
 def span_of(name: str, rows: list[Row]) -> Span | None:
