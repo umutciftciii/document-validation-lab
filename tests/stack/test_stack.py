@@ -24,6 +24,7 @@ SERVICES = {
     "worker",
     "cleaner",
     "dispatcher",
+    "monitor",
     "webhooks",
     "web",
     "model",

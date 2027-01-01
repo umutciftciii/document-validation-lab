@@ -19,6 +19,7 @@ from docflow_core.settings import ApiSettings
 from docflow_core.storage import ObjectStore
 from docflow_core.webhooks import SecretBox
 from fastapi import FastAPI, Response
+from prometheus_client import start_http_server
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
@@ -40,6 +41,8 @@ from docflow_api.rate_limit import LoginLimiter
 
 # Kuyruk kapalıyken belge kabul edilebilir: outbox bekler (ADR-009). Bu yüzden zorunlu değildir.
 REQUIRED = frozenset({"postgres", "object_storage"})
+
+METRICS_PORT = 9100
 
 
 class Health(BaseModel):
@@ -118,4 +121,5 @@ def app() -> FastAPI:
     """`uvicorn --factory` girişi."""
     settings = ApiSettings()
     configure_logging("api", settings.log_level)
+    start_http_server(METRICS_PORT)  # yalnızca iç ağ; dışarıya açılmaz
     return create_app(settings)

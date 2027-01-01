@@ -22,6 +22,13 @@ class DispatcherSettings(QueueSettings):
     dispatcher_database_url: SecretStr
 
 
+class MonitorSettings(DispatcherSettings):
+    """İzleyiciye uygulama veritabanı ve nesne deposu bilgisi verilmez."""
+
+    api_url: str = "http://api:8000"
+    api_metrics_url: str = "http://api:9100/metrics"
+
+
 class WebhookSettings(QueueSettings):
     """İnternete çıkan göndericiye nesne deposu bilgisi verilmez."""
 
