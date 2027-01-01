@@ -12,8 +12,10 @@ from typing import Any
 from tests.samples.layouts import Cell
 
 ANSWERS = "cevaplar.json"
+SECOND_ANSWERS = "cevaplar-2.json"
 # Belgeler depoda değildir (README.md); cevaplar ve özetler buradadır.
-FOLDER = Path(__file__).resolve().parents[2] / "exam" / "turkce"
+ROOT = Path(__file__).resolve().parents[2] / "exam"
+SETS = {"turkce": ANSWERS, "turkce-2": SECOND_ANSWERS}
 MIME = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}
 
 # InvoiceParser Pro, "Invoice Extraction Benchmark v1", CC BY 4.0. Depoya konmaz, sabit
@@ -70,18 +72,18 @@ def cells(answers: dict[str, Any]) -> dict[str, Cell]:
     return {name: cell(answer) for name, answer in answers.items()}
 
 
-def answers() -> list[dict[str, Any]]:
-    text = (Path(__file__).parent / ANSWERS).read_text(encoding="utf-8")
+def answers(name: str) -> list[dict[str, Any]]:
+    text = (Path(__file__).parent / SETS[name]).read_text(encoding="utf-8")
     documents: list[dict[str, Any]] = json.loads(text)["documents"]
     return documents
 
 
-def turkish(folder: Path = FOLDER) -> Iterator[ExamDocument]:
-    for item in answers():
+def turkish(name: str) -> Iterator[ExamDocument]:
+    for item in answers(name):
         yield ExamDocument(
             item["file"],
             item["quality"] or "metin katmanı",
-            checked(folder / item["file"], item["sha256"]),
+            checked(ROOT / name / item["file"], item["sha256"]),
             MIME[item["file"].rpartition(".")[2]],
             item["pages"],
             cells(item["fields"]),
