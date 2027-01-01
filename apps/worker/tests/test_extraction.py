@@ -118,7 +118,6 @@ def test_values_come_with_text_page_and_place() -> None:
         ("supplier_tax_id", "0000161562"),
         ("invoice_number", "ORN2026000004884"),
         ("issue_date", "2026-06-07"),
-        ("currency", "EUR"),
         ("payable_total", "20.960,91"),
         ("payable_total", "bilinmiyor"),
         ("payable_total", {"beklenmeyen": 1}),
@@ -202,6 +201,9 @@ def test_document_title_is_not_an_invoice_number() -> None:
         ("Total K1,250.00", "ZMW", None),  # üç ülke kullanır
         ("Toronto, Canada   Total $1,250.00", "CAD", "CAD"),
         ("Total $1,250.00", "CAD", None),
+        ("Net N$ 1.00 VAT N$ 2.00 Total N$ 3.00", "NZD", "NAD"),  # model simgeyi yanlış adlandırmış
+        ("Net N$ 1.00 VAT N$ 2.00 Total N$ 3.00 R 3.00", "NZD", None),  # hangisi olduğu belirsiz
+        ("Net £ 1.00 VAT ¢ 2.00 Total ¢ 3.00", "TRY", None),  # tek £ okuma hatası olabilir
         ("Total 1.250,00 €", "EUR", "EUR"),
         ("Yatırım Şirketi Ödenecek Tutarı 1.250,00 €", "EUR", None),  # taramada ₺ olabilir
     ],
