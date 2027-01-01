@@ -231,7 +231,8 @@ def test_our_own_number_as_supplier_is_marked(client: Client, admin: Admin) -> N
 
     def use(tenant: str, numbers: list[Any]) -> None:
         path, headers = "/v1/tenant/settings", client.session(tenant)
-        assert client.call("PUT", path, headers, {"tax_ids": numbers}).status_code == 200
+        body = {"tax_ids": numbers, "retention_days": 30}
+        assert client.call("PUT", path, headers, body).status_code == 200
 
     def reasons() -> list[str]:
         document = upload(client, sample.content, MIME[sample.format])
@@ -253,7 +254,7 @@ def test_our_own_number_as_supplier_is_marked(client: Client, admin: Admin) -> N
         " AND tenant_id = %s ORDER BY created_at DESC LIMIT 2",
         [demo_id(A)],
     ).fetchall()
-    assert rows == [({"tax_ids": 0},), ({"tax_ids": 1},)]
+    assert rows == [({"tax_ids": count, "retention_days": 30},) for count in (0, 1)]
 
 
 # --- Sonuç ve sayfa uçları ---

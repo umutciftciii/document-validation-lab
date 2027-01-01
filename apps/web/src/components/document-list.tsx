@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { api, failureMessage } from "@/lib/api";
 import type { DocumentRecord, DocumentStatus } from "@/lib/contract";
+import { expiresSoon } from "@/lib/expiry";
 import { timestamp } from "@/lib/format";
 import { documentTypeLabel } from "@/messages/schema-labels";
 import { tr } from "@/messages/tr";
@@ -162,6 +163,9 @@ function DocumentTable({ items }: { items: DocumentRecord[] }) {
             <td className="number">{document.page_count ?? "–"}</td>
             <td>
               <time dateTime={document.created_at}>{timestamp(document.created_at)}</time>
+              {expiresSoon(document) && (
+                <small className="expiry">{tr.deletion.soonShort(timestamp(document.expires_at))}</small>
+              )}
             </td>
           </tr>
         ))}

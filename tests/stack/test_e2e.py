@@ -270,6 +270,35 @@ def test_own_tax_ids_are_saved(page: Page) -> None:
     expect(box).to_have_value("")
 
 
+def test_document_is_deleted(page: Page, client: Client) -> None:
+    """Süre ayardan değişir, yaklaşan silme uyarılır, silinen belge listeden kalkar."""
+    page.get_by_role("link", name="Ayarlar").click()
+    days = page.get_by_label("Belgeleri saklama süresi (gün)")
+    expect(days).to_have_value("30")
+    save = page.get_by_role("button", name="Kaydet")
+    days.fill("5")
+    save.click()
+    expect(page.get_by_role("status")).to_contain_text("Ayarlar kaydedildi")
+    try:
+        page.goto("/")
+        name = "silinecek.pdf"
+        choose(page, name, readable_pdf())
+        expect(row(page, name)).to_contain_text("İnceleme bekliyor", timeout=READY)
+        expect(row(page, name).locator(".expiry")).to_contain_text("silinecek")
+        document = open_document(page, name)
+        expect(page.locator(".notice")).to_contain_text(["Saklama süresi doluyor"])
+        page.get_by_role("button", name="Belgeyi sil").click()
+        page.get_by_role("button", name="Kalıcı olarak sil").click()
+        expect(page.get_by_role("heading", name="Belgeler")).to_be_visible()
+        expect(row(page, name)).to_have_count(0)
+        path = f"/v1/documents/{document}"
+        assert client.call("GET", path, client.session(A)).status_code == 410
+    finally:
+        settings = {"tax_ids": [], "retention_days": 30}
+        answer = client.call("PUT", "/v1/tenant/settings", client.session(A), settings)
+        assert answer.status_code == 200
+
+
 def test_flow_is_added_and_used(page: Page, client: Client) -> None:
     """Ayarlardan açılan Flow'a belge yüklenir; arşivlenince seçenek olmaktan çıkar."""
     page.get_by_role("link", name="Ayarlar").click()

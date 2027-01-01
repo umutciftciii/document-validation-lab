@@ -49,6 +49,9 @@ export const tr = {
     taxIds: "Kendi vergi numaralarınız",
     taxIdsHint:
       "Her satıra bir VKN veya TCKN yazın. Gelen faturada satıcı olarak bu numaralardan biri okunursa belge işaretlenir. Yalnızca sonra yüklenen belgeler etkilenir.",
+    retention: "Belgeleri saklama süresi (gün)",
+    retentionHint:
+      "Süre dolunca belge, incelemesi bitmemiş olsa da kalıcı olarak silinir. Yalnızca sonra yüklenen belgeler etkilenir. Flow'larda daha kısa süre seçilebilir.",
     invalid: "Numaralardan biri geçersiz. Haneleri kontrol edin; en çok 20 numara yazılabilir.",
     save: "Kaydet",
     saving: "Kaydediliyor…",
@@ -118,6 +121,15 @@ export const tr = {
     working: "Belge işleniyor. Sonuç hazır olunca burada görünür.",
     failed: "Belge işlenemedi",
     revision: (revision: number) => `Revizyon ${revision}`,
+  },
+  deletion: {
+    start: "Belgeyi sil",
+    warning: "Belge, sayfa görüntüleri ve okunan alanlar kalıcı olarak silinir. Bu işlem geri alınamaz.",
+    confirm: "Kalıcı olarak sil",
+    deleting: "Siliniyor…",
+    cancel: "Vazgeç",
+    soon: (time: string) => `Saklama süresi doluyor. Belge ${time} tarihinde kalıcı olarak silinecek.`,
+    soonShort: (time: string) => `${time} silinecek`,
   },
   review: {
     newValue: (label: string) => `${label}: doğru değer`,
