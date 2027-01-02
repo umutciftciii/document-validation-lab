@@ -25,6 +25,9 @@ export function Webhooks() {
     messages: { 404: tr.webhooks.gone, 422: tr.webhooks.invalid },
   });
   const [removing, setRemoving] = useState<Webhook | null>(null);
+  const [rotating, setRotating] = useState<Webhook | null>(null);
+  const [keepPrevious, setKeepPrevious] = useState(true);
+  const keepId = useId();
   const [opened, setOpened] = useState<string | null>(null);
 
   if (!allowed) return <p>{tr.webhooks.readOnly}</p>;
@@ -40,6 +43,42 @@ export function Webhooks() {
         )}
         {message !== null && <Notice kind="info">{message}</Notice>}
         {secret !== null && <OneTimeValue key={secret.value} {...secret} />}
+        {rotating !== null && (
+          <div className="confirm" role="group" aria-label={tr.webhooks.rotateOf(rotating.url)}>
+            <p>{tr.webhooks.rotateWarning(rotating.url)}</p>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={keepPrevious}
+                disabled={busy}
+                aria-describedby={keepId}
+                onChange={(event) => setKeepPrevious(event.target.checked)}
+              />
+              {tr.webhooks.keepPrevious}
+            </label>
+            <p id={keepId}>{tr.webhooks.keepPreviousHint}</p>
+            <button type="button" disabled={busy} autoFocus onClick={() => setRotating(null)}>
+              {tr.webhooks.cancel}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  const rotated = await api.rotateWebhookSecret(rotating.id, keepPrevious, csrf);
+                  return {
+                    label: tr.webhooks.secretOf(rotated.webhook.url),
+                    hint: tr.webhooks.secretHint,
+                    value: rotated.secret,
+                  };
+                }).then(() => setRotating(null))
+              }
+            >
+              {tr.webhooks.rotateConfirm}
+            </button>
+          </div>
+        )}
         {removing !== null && (
           <div className="confirm" role="group" aria-label={tr.webhooks.removeOf(removing.url)}>
             <p>{tr.webhooks.removeWarning(removing.url)}</p>
@@ -83,6 +122,11 @@ export function Webhooks() {
                     <tr key={webhook.id}>
                       <th scope="row" className="address">
                         {webhook.url}
+                        {webhook.previous_secret_expires_at !== null && (
+                          <small>
+                            {tr.webhooks.previousUntil(timestamp(webhook.previous_secret_expires_at))}
+                          </small>
+                        )}
                       </th>
                       <td>{webhook.subscribed_events.map((e) => tr.webhookEvent[e]).join(", ")}</td>
                       <td data-label={tr.webhooks.since}>{timestamp(webhook.created_at)}</td>
@@ -98,9 +142,20 @@ export function Webhooks() {
                           </button>
                           <button
                             type="button"
+                            aria-label={tr.webhooks.rotateOf(webhook.url)}
+                            disabled={busy || removing !== null || rotating !== null}
+                            onClick={() => {
+                              setKeepPrevious(true);
+                              setRotating(webhook);
+                            }}
+                          >
+                            {tr.webhooks.rotate}
+                          </button>
+                          <button
+                            type="button"
                             className="danger"
                             aria-label={tr.webhooks.removeOf(webhook.url)}
-                            disabled={busy || removing !== null}
+                            disabled={busy || removing !== null || rotating !== null}
                             onClick={() => setRemoving(webhook)}
                           >
                             {tr.webhooks.remove}

@@ -300,6 +300,9 @@ CASES = {
     ("GET", "/v1/webhooks"): Case(200),
     ("POST", "/v1/webhooks"): Case(201, body=WEBHOOK),
     ("DELETE", "/v1/webhooks/{webhook_id}"): Case(204, target=webhook),
+    ("POST", "/v1/webhooks/{webhook_id}/secret"): Case(
+        201, target=webhook, body={"keep_previous": True}
+    ),
     ("GET", "/v1/webhooks/{webhook_id}/deliveries"): Case(200, target=webhook),
 }
 OPERATIONS = {
@@ -955,7 +958,7 @@ def test_key_secret_is_shown_once(client: Client, admin: psycopg.Connection[Any]
 
 
 def test_key_names_its_creator_while_a_member(client: Client) -> None:
-    """Anahtar çalışma alanınındır: oluşturan çıkarılınca adı görünmez, anahtar çalışır."""
+    """Anahtarı açık bırakılan üye çıkarılınca adı görünmez, anahtar çalışır."""
     address, manager = join(client, A, "admin")
     created = client.call("POST", "/v1/api-keys", manager, KEY_BODY).json()
 
@@ -966,10 +969,37 @@ def test_key_names_its_creator_while_a_member(client: Client) -> None:
         return value
 
     assert created["api_key"]["created_by"] == creator() == address
-    client.call("DELETE", f"/v1/members/{user_id(client, manager)}", client.session(A))
+    path = f"/v1/members/{user_id(client, manager)}?keep_api_keys=true"
+    assert client.call("DELETE", path, client.session(A)).status_code == 204
     assert creator() is None
     headers = {"X-API-Key": created["secret"]}
     assert client.call("GET", "/v1/flows", headers).status_code == 200
+
+
+def test_removed_member_loses_own_keys(client: Client, admin: psycopg.Connection[Any]) -> None:
+    """Aynı kişinin başka çalışma alanındaki ve başkasının bu alandaki anahtarı çalışır."""
+    address, manager = join(client, A, "admin")
+    target = user_id(client, manager)
+    mine = client.call("POST", "/v1/api-keys", manager, KEY_BODY | {"name": "Ayrılan"}).json()
+    closed = client.call("POST", "/v1/api-keys", manager, KEY_BODY | {"name": "Eski"}).json()
+    client.call("DELETE", f"/v1/api-keys/{closed['api_key']['id']}", manager)
+    _, others = client.api_key(A)
+    elsewhere_id, elsewhere = client.api_key(B)
+    admin.execute("UPDATE api_key SET created_by = %s WHERE id = %s", [target, elsewhere_id])
+    members = client.call("GET", "/v1/members?limit=100", client.session(A)).json()["items"]
+    assert next(m["api_keys"] for m in members if m["email"] == address) == ["Ayrılan"]
+
+    assert client.call("DELETE", f"/v1/members/{target}", client.session(A)).status_code == 204
+    headers = {"X-API-Key": mine["secret"]}
+    assert code(client.call("GET", "/v1/flows", headers)) == (401, "UNAUTHENTICATED")
+    for working in (others, elsewhere):
+        assert client.call("GET", "/v1/flows", working).status_code == 200
+    audited = admin.execute(
+        "SELECT object_id::text, count(*) FROM audit_event"
+        " WHERE action = 'api_key.revoked' AND object_id = ANY(%s) GROUP BY 1",
+        [[mine["api_key"]["id"], closed["api_key"]["id"]]],
+    ).fetchall()
+    assert dict(audited) == {mine["api_key"]["id"]: 1, closed["api_key"]["id"]: 1}
 
 
 @pytest.mark.parametrize(

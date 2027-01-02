@@ -138,8 +138,11 @@ export const api = {
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify({ role }),
     }),
-  removeMember: (id: string, csrfToken: string) =>
-    request<void>(memberPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } }),
+  removeMember: (id: string, keepApiKeys: boolean, csrfToken: string) =>
+    request<void>(`${memberPath(id)}?keep_api_keys=${keepApiKeys}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
   closeSessions: (id: string, csrfToken: string) =>
     request<void>(`${memberPath(id)}/sessions`, {
       method: "DELETE",
@@ -171,6 +174,8 @@ export const api = {
     post<WebhookCreated>("/v1/webhooks", webhook, csrfToken),
   deleteWebhook: (id: string, csrfToken: string) =>
     request<void>(webhookPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } }),
+  rotateWebhookSecret: (id: string, keep_previous: boolean, csrfToken: string) =>
+    post<WebhookCreated>(`${webhookPath(id)}/secret`, { keep_previous }, csrfToken),
   deliveries: async (id: string, signal: AbortSignal) => {
     const path = `${webhookPath(id)}/deliveries?limit=50`;
     return (await request<Page<WebhookDelivery>>(path, { signal })).items;

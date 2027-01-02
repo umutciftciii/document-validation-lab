@@ -975,6 +975,36 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /v1/webhooks/{webhook_id}/secret:
+    post:
+      tags: [Webhooks]
+      operationId: rotateWebhookSecret
+      summary: İmza anahtarını yenile
+      description: |
+        `keep_previous` doğruysa bildirimler 24 saat boyunca iki anahtarla da imzalanır; alıcı bu sürede
+        yeni anahtara geçer. Anahtar sızdıysa yanlış gönderilir: eski anahtar hemen bırakılır.
+      x-sprint: 5
+      x-ready: true
+      x-scope: webhooks:manage
+      x-roles: [owner, admin, developer]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookSecretRotation'}
+      responses:
+        '201':
+          description: Yeni anahtar. `secret` yalnızca bu yanıtta görünür.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookCreated'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
   /v1/webhooks/{webhook_id}/deliveries:
     get:
       tags: [Webhooks]
@@ -1076,7 +1106,7 @@ paths:
       operationId: removeMember
       summary: Üyeyi çıkar
       description: |
-        Açık oturumları ve verdiği bekleyen davetler de silinir. API anahtarları çalışma alanınındır, kalır.
+        Açık oturumları ve verdiği bekleyen davetler de silinir, oluşturduğu API anahtarları iptal edilir.
         Son sahip çıkarılamaz (409).
       x-sprint: 5
       x-ready: true
@@ -1088,6 +1118,10 @@ paths:
           in: path
           required: true
           schema: {type: string, format: uuid}
+        - name: keep_api_keys
+          in: query
+          description: Doğruysa üyenin oluşturduğu API anahtarları çalışmaya devam eder.
+          schema: {type: boolean, default: false}
         - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204': {description: Çıkarıldı}
@@ -1095,6 +1129,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
   /v1/members/{user_id}/sessions:
     delete:
       tags: [Members]
@@ -1347,8 +1382,10 @@ webhooks:
         - name: X-DocFlow-Signature
           in: header
           required: true
-          description: '`v1=` ve ardından HMAC_SHA256(timestamp + "." + ham gövde, secret)'
-          schema: {type: string, pattern: '^v1=[0-9a-f]{64}$'}
+          description: |
+            `v1=` ve ardından HMAC_SHA256(timestamp + "." + ham gövde, secret). Anahtar yenilendikten
+            sonraki 24 saatte virgülle ayrılmış iki imza gelebilir; birinin tutması yeterlidir.
+          schema: {type: string, pattern: '^v1=[0-9a-f]{64}(,v1=[0-9a-f]{64})?$'}
       requestBody:
         required: true
         content:
@@ -1513,12 +1550,16 @@ components:
         expires_at: {type: string, format: date-time}
     Member:
       type: object
-      required: [id, email, role, created_at]
+      required: [id, email, role, created_at, api_keys]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
         role: {$ref: '#/components/schemas/Role'}
         created_at: {type: string, format: date-time, description: Üye olduğu an}
+        api_keys:
+          type: array
+          items: {type: string}
+          description: Oluşturduğu geçerli API anahtarlarının adları (en yeni önce)
     MemberRoleChange:
       type: object
       additionalProperties: false
@@ -2077,7 +2118,7 @@ components:
         - document.failed
     Webhook:
       type: object
-      required: [id, url, subscribed_events, enabled, created_at]
+      required: [id, url, subscribed_events, enabled, previous_secret_expires_at, created_at]
       properties:
         id: {type: string, format: uuid}
         url: {type: string, format: uri}
@@ -2085,7 +2126,17 @@ components:
           type: array
           items: {$ref: '#/components/schemas/WebhookEventType'}
         enabled: {type: boolean}
+        previous_secret_expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: Eski imza anahtarının bırakılacağı an; tek anahtar geçerliyse boştur
         created_at: {type: string, format: date-time}
+    WebhookSecretRotation:
+      type: object
+      additionalProperties: false
+      required: [keep_previous]
+      properties:
+        keep_previous: {type: boolean}
     WebhookCreate:
       type: object
       additionalProperties: false

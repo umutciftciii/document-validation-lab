@@ -72,7 +72,7 @@ function record(id: string, update: Partial<DocumentRecord> = {}): DocumentRecor
 }
 
 let routes: Record<string, Answer>;
-let calls: { key: string; init: RequestInit | undefined }[];
+let calls: { key: string; url: string; init: RequestInit | undefined }[];
 beforeEach(() => {
   calls = [];
   push.mockReset();
@@ -84,7 +84,7 @@ beforeEach(() => {
   };
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
-    calls.push({ key, init });
+    calls.push({ key, init, url });
     const answer = routes[key];
     return answer ? Promise.resolve(answer(init, url)) : Promise.reject(new TypeError(`ağ: ${key}`));
   });
@@ -707,6 +707,7 @@ const people = (["owner", "reviewer"] as const).map((role, index) => ({
   id: index === 0 ? "u" : "u2",
   email: index === 0 ? "a@demo.example" : "b@demo.example",
   role,
+  api_keys: index === 0 ? [] : ["Muhasebe", "Arşiv"],
   created_at: "2027-01-01T00:00:00Z",
 }));
 const pending = {
@@ -727,6 +728,9 @@ function showMembers(role: Session["role"] = "owner") {
     </SessionProvider>,
   );
 }
+
+const removals = () =>
+  calls.filter(({ key }) => key.startsWith("DELETE")).map(({ url }) => url.slice(url.indexOf("/v1")));
 
 test("davet bağlantısı belirteci adresin # sonrasında taşır", async () => {
   showMembers();
@@ -750,11 +754,28 @@ test("üye ancak onaydan sonra çıkarılır; kişi kendi satırında işlem gö
   expect(await screen.findByRole("row", { name: /a@demo.example.*Siz/ })).toBeTruthy();
   expect(screen.queryByRole("button", { name: tr.members.removeOf("a@demo.example") })).toBeNull();
   await press(tr.members.removeOf("b@demo.example"));
-  expect(screen.getByText(/API anahtarları çalışmaya devam eder/)).toBeTruthy();
+  expect(screen.getByText(/Muhasebe, Arşiv/)).toBeTruthy();
   expect(calls.some(({ key }) => key.startsWith("DELETE"))).toBe(false);
   routes["DELETE /v1/members/u2"] = () => new Response(null, { status: 204 });
   await press(tr.members.removeConfirm);
   expect(await screen.findByText(tr.members.removed("b@demo.example"))).toBeTruthy();
+  expect(removals()).toEqual(["/v1/members/u2?keep_api_keys=false"]);
+});
+
+test("çıkarılanın anahtarları yalnızca işaret kaldırılırsa açık kalır", async () => {
+  showMembers();
+  routes["DELETE /v1/members/u2"] = () => new Response(null, { status: 204 });
+  await press(tr.members.removeOf("b@demo.example"));
+  await userEvent.click(screen.getByRole("checkbox", { name: tr.members.revokeKeys(2) }));
+  // Vazgeçip yeniden açınca seçim güvenli hâline döner.
+  await press(tr.members.cancel);
+  await press(tr.members.removeOf("b@demo.example"));
+  const choice = screen.getByRole<HTMLInputElement>("checkbox", { name: tr.members.revokeKeys(2) });
+  expect(choice.checked).toBe(true);
+  await userEvent.click(choice);
+  await press(tr.members.removeConfirm);
+  expect(await screen.findByText(tr.members.removed("b@demo.example"))).toBeTruthy();
+  expect(removals()).toEqual(["/v1/members/u2?keep_api_keys=true"]);
 });
 
 test("rol kaydedilene kadar değişmez; paylaşılan hesabın parolası sıfırlanamaz", async () => {
@@ -862,6 +883,7 @@ const hook = {
   url: "https://alici.example/olay",
   subscribed_events: ["document.approved"],
   enabled: true,
+  previous_secret_expires_at: null,
   created_at: "2027-01-01T00:00:00Z",
 };
 const delivery = (id: string, update: object) => ({
@@ -929,6 +951,25 @@ test("teslimatlar nedeniyle gösterilir; hedef onaydan sonra kaldırılır", asy
   routes["DELETE /v1/webhooks/w1"] = () => new Response(null, { status: 204 });
   await press(tr.webhooks.removeConfirm);
   expect(await screen.findByText(tr.webhooks.removed(hook.url))).toBeTruthy();
+});
+
+test("imza anahtarı yenilenir; sızan anahtar hemen bırakılabilir", async () => {
+  showWebhooks();
+  const renewed = { ...hook, previous_secret_expires_at: "2099-01-02T00:00:00Z" };
+  routes["POST /v1/webhooks/w1/secret"] = () => json({ webhook: renewed, secret: "whsec_yeni" }, 201);
+  await press(tr.webhooks.rotateOf(hook.url));
+  expect(calls.some(({ key }) => key.startsWith("POST"))).toBe(false);
+  routes["GET /v1/webhooks"] = () => json({ items: [renewed], next_cursor: null });
+  await press(tr.webhooks.rotateConfirm);
+  const shown = await screen.findByLabelText<HTMLInputElement>(tr.webhooks.secretOf(hook.url));
+  expect(shown.value).toBe("whsec_yeni");
+  expect(body("POST /v1/webhooks/w1/secret")).toEqual({ keep_previous: true });
+  expect(await screen.findByText(/^Eski anahtar .* kadar geçerli$/)).toBeTruthy();
+  await press(tr.webhooks.rotateOf(hook.url));
+  await userEvent.click(screen.getByRole("checkbox", { name: tr.webhooks.keepPrevious }));
+  await press(tr.webhooks.rotateConfirm);
+  await screen.findByLabelText(tr.webhooks.secretOf(hook.url));
+  expect(body("POST /v1/webhooks/w1/secret")).toEqual({ keep_previous: false });
 });
 
 test("inceleyen webhook'ları göremez", async () => {

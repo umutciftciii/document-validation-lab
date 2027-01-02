@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import socket
 import ssl
 import threading
@@ -206,6 +207,7 @@ def test_payload_and_signature_match_contract() -> None:
         attempt=1,
         url=URL,
         secret_ciphertext=b"",
+        previous_secret_ciphertext=None,
         type="document.needs_review",
         created_at=datetime(2027, 1, 1, tzinfo=UTC),
         flow_id=uuid4(),
@@ -222,9 +224,18 @@ def test_payload_and_signature_match_contract() -> None:
     assert json.loads(body)["result_url"] == (
         f"https://api.example/v1/documents/{delivery.document_id}/result"
     )
-    headers = signature(body, "whsec_x", 1700000000)
+    headers = signature(body, ["whsec_x"], 1700000000)
     expected = hmac.new(b"whsec_x", b"1700000000." + body, hashlib.sha256).hexdigest()
     assert headers == {
         "X-DocFlow-Timestamp": "1700000000",
         "X-DocFlow-Signature": f"v1={expected}",
     }
+    both = signature(body, ["whsec_y", "whsec_x"], 1700000000)["X-DocFlow-Signature"]
+    assert both.split(",")[1] == f"v1={expected}"
+    (header,) = (
+        parameter
+        for parameter in spec["webhooks"]["documentEvent"]["post"]["parameters"]
+        if parameter["name"] == "X-DocFlow-Signature"
+    )
+    for value in (headers["X-DocFlow-Signature"], both):
+        assert re.fullmatch(header["schema"]["pattern"], value)
