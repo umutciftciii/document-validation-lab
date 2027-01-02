@@ -46,6 +46,9 @@ DATES = (
     (re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?[ .-]*([^\W\d]{3,})\.?[ ,-]*(\d{4})\b"), ("dmy",)),
     (re.compile(r"\b([^\W\d]{3,})\.?[ -]*(\d{1,2})(?:st|nd|rd|th)?[ ,-]+(\d{4})\b"), ("mdy",)),
 )
+DAY_MONTH = re.compile(r"\b(\d{1,2})[./-](\d{1,2})[./-](?:\d{4}|\d{2})\b")
+TURKISH = re.compile("[ğĞşŞıİ]")
+TURKISH_WORDS = 3  # bu harflerle yazılmış en az bu kadar farklı sözcük varsa belge Türkçedir
 INITIALS = re.compile(r"[^\W\d_]\.[^\W\d_]\.")
 DOTLESS = str.maketrans("ıI", "iİ")
 ASIDE = 0.01  # hizalı sayılan kenar farkı, sayfa genişliğine oranla
@@ -240,6 +243,7 @@ class Reading:
             if item.decimal_mark and len(item.plain.partition(".")[2]) == 2
         )
         self._decimal_mark = "." if votes["."] > votes[","] else ","
+        self._day_first = self._date_order()
         self.numbers = [
             Number(self._decimal(item, negative), tokens, line, percent)
             for item, negative, tokens, line, percent in found
@@ -310,8 +314,24 @@ class Reading:
                     printed = dates(" ".join(token.text for token in line[start:end]))
                     same = [day for day in wanted if day in printed]
                     if same and (best is None or end - start < best[0]):
-                        best = end - start, self.value(same[0], line[start:end])
+                        # `05-06-2026`: sırayı belge söylüyorsa modelin seçimine bakılmaz.
+                        known = self._day_first is not None and len(printed) == 2
+                        day = printed[0 if self._day_first else 1] if known else same[0]
+                        best = end - start, self.value(day, line[start:end])
         return best[1] if best else None
+
+    def _date_order(self) -> bool | None:
+        """Belgede gün aydan önce mi yazılıyor? Anlaşılmıyorsa `None`."""
+        texts = [" ".join(token.text for token in line) for line in self.lines]
+        pairs = [(int(a), int(b)) for text in texts for a, b in DAY_MONTH.findall(text)]
+        words = {token.text for line in self.lines for token in line if TURKISH.search(token.text)}
+        day = len(words) >= TURKISH_WORDS or any(a > 12 >= b for a, b in pairs)
+        month = any(b > 12 >= a for a, b in pairs)
+        return day if day != month else None
+
+    def unsure_date(self, found: FieldValue) -> bool:
+        """Gün ile ay yer değiştirebilir ve belge hangisinin önce yazıldığını göstermiyor."""
+        return self._day_first is None and len(dates(found.raw_value or "")) > 1
 
     def find_currency(self, answer: object) -> FieldValue | None:
         text = str(answer).strip()

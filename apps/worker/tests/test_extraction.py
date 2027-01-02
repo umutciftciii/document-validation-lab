@@ -874,3 +874,34 @@ kentler arası                3         5,00        15,00
 def test_colon_before_a_value_is_not_part_of_it() -> None:
     found = assemble({"invoice_number": "MYT36160"}, read("Fatura No  :MYT36160"), SCHEMA)
     assert found.fields["invoice_number"].value == "MYT36160"
+
+
+def invoice_date(drawing: str, answer: str) -> tuple[object, list[str]]:
+    result = assemble(ANSWER | {"issue_date": answer}, read(drawing), SCHEMA)
+    return result.fields["issue_date"].value, list(result.reasons)
+
+
+def test_document_says_whether_day_or_month_comes_first() -> None:
+    assert invoice_date(INVOICE, "2026-05-06") == ("2026-06-05", [])  # Türkçe belge
+    english = "Steel Ltd\nTax 0000161561\nDate 05-06-2026\nDue {}\nTotal 20,960.90 USD"
+    assert invoice_date(english.format("06-25-2026"), "2026-06-05") == ("2026-05-06", [])
+    assert invoice_date(english.format("25-06-2026"), "2026-05-06") == ("2026-06-05", [])
+
+
+def test_date_that_can_be_read_two_ways_is_marked() -> None:
+    drawing = "Steel Ltd\nTax 0000161561\nDate {}\nTotal 20,960.90 USD"
+    marked = ["DATE_ORDER_UNCERTAIN"]
+    assert invoice_date(drawing.format("05-06-2026"), "2026-05-06") == ("2026-05-06", marked)
+    assert invoice_date(drawing.format("06-06-2026"), "2026-06-06") == ("2026-06-06", [])
+    assert invoice_date(drawing.format("5 June 2026"), "2026-06-05") == ("2026-06-05", [])
+
+
+def test_door_number_in_the_address_is_not_the_invoice_number() -> None:
+    drawing = INVOICE.replace(
+        "Vergi No: 0000161561", "Çınar Sok. No: 94/1 \nVergi No: 0000161561", 1
+    )
+    result = assemble(ANSWER | {"invoice_number": "94/1"}, read(drawing), SCHEMA)
+    number = result.fields["invoice_number"]
+    assert (number.value, number.missing_reason) == (None, "extraction_failed")
+    result = assemble(ANSWER, read(drawing), SCHEMA)
+    assert result.fields["invoice_number"].value == "ORN2026000004883"

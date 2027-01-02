@@ -533,6 +533,8 @@ def make(page: Page, number: int, kind: type[Maker] = Maker) -> tuple[str, bytes
             }
 
         fields, rows = moved(fields), [moved(row) for row in rows]
+        if pages > 1:  # görüntü dosyası yalnızca ilk sayfayı taşırdı
+            file_format = "pdf"
         if file_format == "pdf":
             content = to_pdf(scanned, settings)
         else:
