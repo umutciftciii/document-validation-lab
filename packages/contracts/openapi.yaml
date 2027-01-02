@@ -496,6 +496,103 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
 
+  /v1/schemas/{schema_version_id}/examples:
+    get:
+      tags: [Schemas]
+      operationId: listSchemaExamples
+      summary: Şemanın tanıtılmış örneklerini listele
+      x-sprint: 5
+      x-ready: true
+      x-scope: schemas:read
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      parameters:
+        - name: schema_version_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Örnekler
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/SchemaExample'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+    post:
+      tags: [Schemas]
+      operationId: createSchemaExample
+      summary: Onaylanmış belgeyi örnek yap
+      description: >-
+        Aynı tasarımdaki sonraki belgeler okunurken örnek modele gösterilir. Belge bu şemayla
+        okunmuş ve onaylanmış olmalıdır. Örnek, belgesiyle birlikte silinir.
+      x-sprint: 5
+      x-ready: true
+      x-scope: schemas:write
+      x-roles: [owner, admin]
+      parameters:
+        - name: schema_version_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [document_id]
+              properties:
+                document_id: {type: string, format: uuid}
+      responses:
+        '201':
+          description: Örnek eklendi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SchemaExample'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/schemas/{schema_version_id}/examples/{example_id}:
+    delete:
+      tags: [Schemas]
+      operationId: deleteSchemaExample
+      summary: Örneği kaldır. Belge silinmez.
+      x-sprint: 5
+      x-ready: true
+      x-scope: schemas:write
+      x-roles: [owner, admin]
+      parameters:
+        - name: schema_version_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: example_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Kaldırıldı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
   /v1/documents:
     get:
       tags: [Documents]
@@ -1647,6 +1744,16 @@ components:
         id: {type: string, format: uuid}
         definition: {$ref: '#/components/schemas/DocumentSchemaDefinition'}
         published_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+
+    SchemaExample:
+      type: object
+      required: [id, schema_version_id, document_id, filename, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        schema_version_id: {type: string, format: uuid}
+        document_id: {type: string, format: uuid}
+        filename: {type: string}
         created_at: {type: string, format: date-time}
 
     DocumentStatus:

@@ -24,6 +24,7 @@ from docflow_core.db import tenant_transaction
 from docflow_core.passwords import hash_password
 from docflow_core.seed import ROLES, demo_id
 
+from tests.samples.generate import generate
 from tests.samples.others import make_waybill
 
 from .client import (
@@ -43,13 +44,25 @@ from .conftest import Stack
 pytestmark = pytest.mark.stack
 
 
+@pytest.fixture(autouse=True)
+def fresh_minute(stack: Stack) -> None:
+    """Hızlı makinede bu dosya dakikalık istek sınırını aşar; her sınama sıfırdan sayar."""
+    with redis.Redis.from_url(stack.settings.queue_url.get_secret_value()) as valkey:
+        for key in valkey.scan_iter("docflow:requests:*"):
+            valkey.delete(key)
+
+
 @dataclass(frozen=True)
 class Case:
-    """`target`: yoldaki kimlik için verilen tenant'ta kayıt bulur veya oluşturur."""
+    """`target`: yoldaki kimlik için verilen tenant'ta kayıt bulur veya oluşturur.
+
+    Yolda iki kimlik varsa `/` ile ayrılır. `body_for`: verilen tenant'ın kaydını isteyen gövde.
+    """
 
     success: int
     body: Any = None
     target: Callable[[Client, str], str] | None = None
+    body_for: Callable[[Client, str], Any] | None = None
     ends_session: bool = False
     upload: bool = False
 
@@ -63,6 +76,8 @@ SAME = {
 WEBHOOK = {"url": "https://alici.invalid/", "subscribed_events": ["document.failed"]}
 
 
+# Örnek, okunmuş metni olan belgeden yapılır.
+TEACHABLE = next(generate()).content
 PASSWORD = "uzun-bir-parola"  # noqa: S105
 OTHER = "baska-bir-parola"
 
@@ -183,6 +198,37 @@ def invoice_schema(tenant: str) -> str:
     return str(demo_id(tenant, "schema", "invoice", "1"))
 
 
+def teachable(client: Client, tenant: str) -> dict[str, str]:
+    """Onaylanmış ama örnek olmayan belge; önceki sınamanın örneği kaldırılır."""
+    headers = client.session(tenant)
+    document = settled(
+        client,
+        tenant,
+        TEACHABLE,
+        lambda d: d["status"] in {"needs_review", "approved"},
+        "teachable",
+    )
+    path = f"/v1/documents/{document}"
+    if client.call("GET", path, headers).json()["status"] == "needs_review":
+        body = {"action": "approve", "expected_revision": 1}
+        response = client.call("PATCH", f"/v1/reviews/{document}", headers, body)
+        assert response.status_code == 200, response.text
+    examples = f"/v1/schemas/{invoice_schema(tenant)}/examples"
+    for item in client.call("GET", f"{examples}?limit=100", headers).json()["items"]:
+        if item["document_id"] == document:
+            client.call("DELETE", f"{examples}/{item['id']}", headers)
+    return {"document_id": document}
+
+
+def example(client: Client, tenant: str) -> str:
+    """Örneğin şeması ve kendisi: `şema/örnek`."""
+    schema = invoice_schema(tenant)
+    path, body = f"/v1/schemas/{schema}/examples", teachable(client, tenant)
+    response = client.call("POST", path, client.session(tenant), body)
+    assert response.status_code == 201, response.text
+    return f"{schema}/{response.json()['id']}"
+
+
 def member(client: Client, tenant: str, role: str = "viewer") -> str:
     """Davetle katılan yeni üye; kimliği döner."""
     address = enroll(client, tenant, role)
@@ -232,6 +278,13 @@ CASES = {
     ("GET", "/v1/schemas"): Case(200),
     ("POST", "/v1/schemas"): Case(201, body=schema_draft),
     ("POST", "/v1/schemas/{schema_version_id}/publish"): Case(200, target=draft),
+    ("GET", "/v1/schemas/{schema_version_id}/examples"): Case(
+        200, target=lambda _, t: invoice_schema(t)
+    ),
+    ("POST", "/v1/schemas/{schema_version_id}/examples"): Case(
+        201, target=lambda _, t: invoice_schema(t), body_for=teachable
+    ),
+    ("DELETE", "/v1/schemas/{schema_version_id}/examples/{example_id}"): Case(204, target=example),
     ("PATCH", "/v1/reviews/{document_id}"): Case(
         200, body=SAME, target=lambda c, t: c.processed(t)
     ),
@@ -266,15 +319,19 @@ def run(
     if case.upload:
         return client.upload(headers, tenant=tenant)
     target = "" if case.target is None else case.target(client, tenant)
-    return client.call(method, fill(template, target), headers, body_of(case))
+    return client.call(method, fill(template, target), headers, body_of(case, client, tenant))
 
 
-def body_of(case: Case) -> Any:
+def body_of(case: Case, client: Client, tenant: str) -> Any:
+    if case.body_for is not None:
+        return case.body_for(client, tenant)
     return case.body() if callable(case.body) else case.body
 
 
 def fill(template: str, identifier: str) -> str:
-    return re.sub(r"\{\w+_id\}", identifier, template).replace("{page}", "1")
+    for part in identifier.split("/"):
+        template = re.sub(r"\{\w+_id\}", part, template, count=1)
+    return template.replace("{page}", "1")
 
 
 # --- Her uç için ---
@@ -345,7 +402,8 @@ def test_other_tenants_records_are_hidden(client: Client, key: tuple[str, str]) 
         for headers in credentials:
             assert code(run(client, key, headers, tenant=B)) == (404, "NOT_FOUND")
             assert run(client, key, headers, tenant=A).status_code == CASES[key].success
-            random = client.call(key[0], fill(key[1], str(uuid4())), headers, body_of(CASES[key]))
+            nowhere = fill(key[1], f"{uuid4()}/{uuid4()}")
+            random = client.call(key[0], nowhere, headers, body_of(CASES[key], client, A))
             assert code(random) == (404, "NOT_FOUND")
     elif CASES[key].upload:
         for headers in credentials:

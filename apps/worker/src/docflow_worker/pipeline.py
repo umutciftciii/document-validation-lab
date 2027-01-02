@@ -24,6 +24,8 @@ from docflow_worker import jobs
 from docflow_worker.backends import Layers
 from docflow_worker.errors import DocumentError
 from docflow_worker.isolation import INSPECT, run_isolated
+from docflow_worker.layers.extraction.hybrid import layout_text
+from docflow_worker.layers.extraction.reading import Reading
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,8 @@ def run(
                 extraction = reading.extraction
             else:
                 jobs.enter_stage(connection, job, "extracting", EXTRACT_SECONDS)
-                extraction = layers.extractor.extract(text, schema, own_ids)
+                examples = jobs.load_examples(connection, job, schema_id)
+                extraction = layers.extractor.extract(text, schema, own_ids, examples)
             jobs.enter_stage(connection, job, "validating", LAYER_SECONDS)
             result = layers.validator.validate(extraction, schema, own_ids, codes)
         except ExtractionInvalid as error:
@@ -158,5 +161,13 @@ def run(
     return jobs.succeed(
         connection,
         job,
-        jobs.Outcome(page_count, document_type, schema_id, result, codes, versions),
+        jobs.Outcome(
+            page_count,
+            document_type,
+            schema_id,
+            result,
+            codes,
+            versions,
+            layout_text(Reading(text)) if text.pages else None,
+        ),
     )

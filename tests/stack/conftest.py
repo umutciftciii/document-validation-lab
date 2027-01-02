@@ -103,11 +103,20 @@ class Stack:
 
     def kill(self, *services: str) -> None:
         """SIGKILL. Süreçler gerçekten ölmeden dönmez; yoksa `up` onları hâlâ çalışıyor sanar."""
-        self.compose("kill", "--signal", "SIGKILL", *services)
 
         def dead() -> bool:
             running = {c["Service"] for c in self.containers() if c["State"] == "running"}
-            return not (running & set(services) if services else running)
+            left = running & set(services) if services else running
+            if not left:
+                return True
+            try:
+                self.compose("kill", "--signal", "SIGKILL", *left)
+            except AssertionError as error:
+                # Az önce duran konteyner bir an daha çalışıyor görünebilir; Compose o zaman
+                # ötekileri de öldürmeden hata verir. Yeniden denenir.
+                if "is not running" not in str(error):
+                    raise
+            return False
 
         eventually(dead)
 

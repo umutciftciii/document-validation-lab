@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
-from docflow_contracts.types import DocumentSchema, ValidatedExtraction
+from docflow_contracts.types import DocumentSchema, Example, ValidatedExtraction
 from docflow_core.db import tenant_transaction
 from docflow_core.revisions import Revision, write_revision
 from docflow_core.webhooks import emit
@@ -57,6 +57,7 @@ class Outcome:
     result: ValidatedExtraction
     codes: list[str]
     versions: dict[str, str]
+    layout: str | None = None
 
 
 def claim(connection: Connection, tenant_id: UUID, job_id: UUID) -> Job | None:
@@ -128,6 +129,18 @@ def load_own_ids(connection: Connection, job: Job) -> frozenset[str]:
     return frozenset(row[0] if row else ())
 
 
+def load_examples(connection: Connection, job: Job, schema_id: UUID) -> list[Example]:
+    with tenant_transaction(connection, job.tenant_id):
+        rows = connection.execute(
+            "SELECT e.layout, e.answer FROM schema_example e"
+            " JOIN document d ON d.id = e.document_id"
+            " WHERE e.schema_version_id = %s AND d.deleted_at IS NULL AND d.expires_at > now()"
+            " ORDER BY e.created_at DESC, e.id DESC",
+            [schema_id],
+        ).fetchall()
+    return [Example.model_validate({"layout": layout} | answer) for layout, answer in rows]
+
+
 def succeed(connection: Connection, job: Job, outcome: Outcome) -> dict[str, int]:
     """Sonucu, iş ve belge durumunu tek işlemde yazar; adım sürelerini döner."""
     with tenant_transaction(connection, job.tenant_id):
@@ -161,6 +174,7 @@ def _write_result(connection: Connection, job: Job, outcome: Outcome) -> None:
             schema_version_id=outcome.schema_id,
             number=(last[0] if last else 0) + 1,
             codes=outcome.codes,
+            layout=outcome.layout,
         ),
         outcome.result,
     )

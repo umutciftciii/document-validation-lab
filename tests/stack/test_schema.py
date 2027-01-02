@@ -45,6 +45,8 @@ INSERT INTO processing_job (id, tenant_id, document_id, attempt)
   VALUES (%(id)s, %(tenant)s, %(id)s, 1);
 INSERT INTO extraction (id, tenant_id, document_id, job_id, schema_version_id, revision, status)
   VALUES (%(id)s, %(tenant)s, %(id)s, %(id)s, %(schema)s, 1, 'needs_review');
+INSERT INTO schema_example (tenant_id, schema_version_id, document_id, layout, answer)
+  VALUES (%(tenant)s, %(schema)s, %(id)s, 'FATURA', '{"fields": {}, "tables": {}}');
 INSERT INTO extracted_field (tenant_id, extraction_id, path, value_type, value, evidence_source,
     page, validation)
   VALUES (%(tenant)s, %(id)s, 'total', 'decimal', '"120.00"', 'ocr', 1,
@@ -139,7 +141,7 @@ def test_every_table_is_protected(admin: Connection) -> None:
         " WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
         " AND c.relname <> 'alembic_version'"
     ).fetchall()
-    assert len(rows) == 21
+    assert len(rows) == 22
     for name, enabled, forced, owner, has_tenant, has_policy in rows:
         assert enabled, name
         assert has_policy, name
@@ -360,7 +362,7 @@ def test_migration_and_seed_round_trip(stack: Stack, admin: Connection) -> None:
         with psycopg.connect(url, autocommit=True) as connection:
             migrate.run(url, "upgrade", "head")
             created = tables(connection)
-            assert len(created) == 21
+            assert len(created) == 22
             migrate.run(url, "downgrade", "base")
             assert tables(connection) == set()
             leftovers = connection.execute(

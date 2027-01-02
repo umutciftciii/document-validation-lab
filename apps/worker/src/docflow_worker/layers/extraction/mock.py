@@ -7,12 +7,12 @@ Tanımadığı metinde bütün alanlar boş ve nedenlidir. Sonuç her zaman `MOC
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from functools import cached_property
 from importlib.resources import files
 from typing import Any
 
-from docflow_contracts.types import DocumentSchema, DocumentText, Extraction, FieldValue
+from docflow_contracts.types import DocumentSchema, DocumentText, Example, Extraction, FieldValue
 
 
 class MockExtractor:
@@ -25,7 +25,11 @@ class MockExtractor:
         return known
 
     def extract(
-        self, text: DocumentText, schema: DocumentSchema, own_ids: Collection[str] = ()
+        self,
+        text: DocumentText,
+        schema: DocumentSchema,
+        own_ids: Collection[str] = (),
+        examples: Sequence[Example] = (),
     ) -> Extraction:
         known = self._known.get(text.digest)
         if known is None or known["schema"] != [schema.name, schema.version]:
