@@ -29,6 +29,7 @@ from docflow_api import (
     documents,
     errors,
     flows,
+    members,
     results,
     reviews,
     schemas,
@@ -86,6 +87,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
     errors.install(app)
     app.include_router(auth.make_router(settings))
     app.include_router(api_keys.router)
+    app.include_router(members.router)
+    app.include_router(members.make_public_router(settings))
     app.include_router(flows.router)
     app.include_router(schemas.router)
     app.include_router(documents.router)
