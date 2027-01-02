@@ -22,6 +22,7 @@ from docflow_contracts.types import (
     DocumentSchema,
     DocumentText,
     Evidence,
+    Example,
     Extraction,
     FieldValue,
 )
@@ -156,7 +157,11 @@ class RuleExtractor:
     version = "rules-1"
 
     def extract(
-        self, text: DocumentText, schema: DocumentSchema, own_ids: Collection[str] = ()
+        self,
+        text: DocumentText,
+        schema: DocumentSchema,
+        own_ids: Collection[str] = (),
+        examples: Sequence[Example] = (),
     ) -> Extraction:
         return Reader(text).extraction(schema)
 

@@ -3,13 +3,16 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api } from "@/lib/api";
-import type { Flow } from "@/lib/contract";
+import type { Flow, SchemaVersion } from "@/lib/contract";
+import { learnLabels } from "@/messages/schema-labels";
 
 import { handleSignedOut } from "./session";
 
 interface Filing {
   /** Yüklenene kadar boş; gelmezse liste süzülmeden çalışır, hatayı yükleme paneli gösterir. */
   flows: Flow[];
+  /** Yayımlanmış şema sürümleri; gelmezse alan adları şemadaki hâliyle görünür. */
+  schemas: SchemaVersion[];
   /** Listeyi süzen dosya; boşsa bütün belgeler. */
   flowId: string | null;
   choose: (flowId: string | null) => void;
@@ -22,6 +25,7 @@ interface Filing {
 const nothing = () => undefined;
 const FilingContext = createContext<Filing>({
   flows: [],
+  schemas: [],
   flowId: null,
   choose: nothing,
   openFlowId: null,
@@ -43,6 +47,7 @@ export function toneOf(flows: Flow[], flowId: string | null): string {
 
 export function FilingProvider({ children }: { children: ReactNode }) {
   const [flows, setFlows] = useState<Flow[]>([]);
+  const [schemas, setSchemas] = useState<SchemaVersion[]>([]);
   const [flowId, choose] = useState<string | null>(null);
   const [openFlowId, open] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -60,12 +65,29 @@ export function FilingProvider({ children }: { children: ReactNode }) {
         if (!controller.signal.aborted) handleSignedOut(error);
       },
     );
+    api.schemas(controller.signal).then(
+      (items) => {
+        learnLabels(items);
+        setSchemas(items);
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) handleSignedOut(error);
+      },
+    );
     return () => controller.abort();
   }, [round]);
 
   const value = useMemo(
-    () => ({ flows, flowId, choose, openFlowId, open, reload: () => setRound((n) => n + 1) }),
-    [flows, flowId, openFlowId],
+    () => ({
+      flows,
+      schemas,
+      flowId,
+      choose,
+      openFlowId,
+      open,
+      reload: () => setRound((n) => n + 1),
+    }),
+    [flows, schemas, flowId, openFlowId],
   );
   return <FilingContext.Provider value={value}>{children}</FilingContext.Provider>;
 }

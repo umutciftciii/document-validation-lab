@@ -167,6 +167,17 @@ class Extraction(Contract):
     reasons: list[ReasonCode] = []
 
 
+class Example(Contract):
+    """Kişinin onayladığı belge: aynı tasarımdaki yeni belge okunurken modele gösterilir.
+
+    `layout` belgenin düz metnidir ve belge metni kadar güvenilmez; değerler kişinin onayıdır.
+    """
+
+    layout: str
+    fields: dict[str, FieldValue]
+    tables: dict[str, list[dict[str, FieldValue]]]
+
+
 class ValidatedField(Contract):
     value_type: ValueType
     field: FieldValue

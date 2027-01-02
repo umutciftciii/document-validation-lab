@@ -66,6 +66,7 @@ def purge(connection: Connection, objects: ObjectStore, tenant_id: UUID, documen
         for statement in (
             # Alanlar, düzeltme geçmişi ve teslimatlar bunlarla birlikte silinir.
             "DELETE FROM extraction WHERE document_id = %s",
+            "DELETE FROM schema_example WHERE document_id = %s",
             "DELETE FROM webhook_event WHERE document_id = %s",
             "DELETE FROM idempotency_record WHERE response_body->>'document_id' = %s::text",
             "UPDATE document SET filename = '', sha256 = decode(repeat('00', 32), 'hex'),"

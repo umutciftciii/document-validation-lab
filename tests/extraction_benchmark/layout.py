@@ -6,10 +6,10 @@ Etiketsiz ayırt edilemeyen alanlarda (hangi tarih, hangi numara) sayfadaki ilk 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from decimal import Decimal
 
-from docflow_contracts.types import DocumentSchema, DocumentText, Extraction, FieldValue
+from docflow_contracts.types import DocumentSchema, DocumentText, Example, Extraction, FieldValue
 from docflow_worker.layers.extraction import invoice
 from docflow_worker.layers.extraction.grounding import NOT_FOUND, Row
 from docflow_worker.layers.extraction.reading import (
@@ -26,7 +26,11 @@ class LayoutExtractor:
     version = "layout-1"
 
     def extract(
-        self, text: DocumentText, schema: DocumentSchema, own_ids: Collection[str] = ()
+        self,
+        text: DocumentText,
+        schema: DocumentSchema,
+        own_ids: Collection[str] = (),
+        examples: Sequence[Example] = (),
     ) -> Extraction:
         reading = Reading(text)
         amounts = invoice.balanced_rows(reading)

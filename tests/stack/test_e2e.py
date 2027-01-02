@@ -26,6 +26,7 @@ from tests.samples.others import make_waybill
 
 from .client import A, B, Client, email, readable_pdf, reset_limits
 from .conftest import ROOT, Stack
+from .test_reviews import GOOD, review
 
 pytestmark = pytest.mark.stack
 
@@ -518,3 +519,42 @@ def test_curl_flow(stack: Stack, tmp_path: Path) -> None:
     assert {path: cell["value"] for path, cell in cells.items()} == answers(sample)
     assert "İptal edilen anahtar: 401" in done.stderr
     assert stack.values["DOCFLOW_DEMO_PASSWORD"] not in done.stderr
+
+
+def test_document_type_is_defined_and_taught(page: Page, client: Client) -> None:
+    """Yeni tür açılır; onaylanan belge örnek yapılır, Türler'de görünür ve kaldırılır."""
+    page.get_by_role("link", name="Türler").click()
+    page.get_by_role("button", name="Yeni belge türü").click()
+    page.get_by_label("Belge türünün adı").fill("Uçuş evrakı")
+    for index, name in enumerate(("Uçuş no", "Kalkış günü"), 1):
+        page.get_by_label(f"{index}. bilginin adı").fill(name)
+    page.get_by_label("2. bilginin türü").select_option("Tarih")
+    page.get_by_role("button", name="3. bilgiyi kaldır").click()
+    page.get_by_role("button", name="Türü oluştur").click()
+    expect(page.get_by_role("status")).to_contain_text("Uçuş evrakı oluşturuldu")
+    folder = page.get_by_role("listitem").filter(
+        has=page.get_by_role("heading", name="Uçuş evrakı")
+    )
+    expect(folder).to_contain_text("2 alan")
+    expect(folder).to_contain_text("Henüz örnek yok")
+    folder.get_by_role("link", name="Örnek yükle").click()
+    expect(page.get_by_role("heading", name="Uçuş evrakı")).to_be_visible()
+
+    # Öbür testler tek Flow'la çalışır; açılan tür arşive kalkar.
+    headers = client.session(A)
+    flows = client.call("GET", "/v1/flows", headers).json()["items"]
+    made = next(flow["id"] for flow in flows if flow["name"] == "Uçuş evrakı")
+    archived = client.call("PATCH", f"/v1/flows/{made}", headers, {"status": "archived"})
+    assert archived.status_code == 200
+    page.get_by_role("link", name="Alış faturaları", exact=True).click()
+    choose(page, "ornek.pdf", SAMPLES[GOOD].content)
+    expect(row(page, "ornek.pdf")).to_contain_text("İnceleme bekliyor", timeout=READY)
+    document = open_document(page, "ornek.pdf")
+    assert review(client, document, "approve").status_code == 200
+    page.reload()
+    page.get_by_role("button", name="Örnek yap").click()
+    expect(page.get_by_text("Bu belge bir örnek.")).to_be_visible()
+    page.get_by_role("link", name="Türler").click()
+    page.get_by_text("Örnekleri göster").click()
+    page.get_by_role("button", name="Örneği kaldır: ornek.pdf").click()
+    expect(page.get_by_role("link", name="ornek.pdf")).to_have_count(0)
