@@ -171,6 +171,7 @@ class Example(Contract):
     """Kişinin onayladığı belge: aynı tasarımdaki yeni belge okunurken modele gösterilir.
 
     `layout` belgenin düz metnidir ve belge metni kadar güvenilmez; değerler kişinin onayıdır.
+    Türe sonradan eklenen alan `fields` ve `tables` içinde yoktur.
     """
 
     layout: str

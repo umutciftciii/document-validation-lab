@@ -323,7 +323,11 @@ class Reading:
             # Satır sonunda tireden bölünen kod birleşir: `SA-`, altında `64283`.
             split = before.text.endswith("-") and continues(before, after)
             text += word if split else f" {word}"
-        return self.value(text.lstrip(": ") or words[0], tokens)
+        text = text.lstrip(": ☐☒")
+        # `Görükle, 01/08/2026`: virgül değeri sonrakinden ayırır.
+        if answer is not None and not str(answer).rstrip().endswith((",", ";")):
+            text = text.rstrip(",;")
+        return self.value(text or words[0], tokens)
 
     def find_date(self, answer: object) -> FieldValue | None:
         wanted = dates(str(answer))

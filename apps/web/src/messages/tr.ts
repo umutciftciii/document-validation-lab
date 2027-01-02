@@ -111,6 +111,13 @@ export const tr = {
     examples: (count: number) => (count === 0 ? "Henüz örnek yok" : `${count} örnek`),
     upload: "Örnek yükle",
     uploadOf: (name: string) => `Örnek yükle: ${name}`,
+    edit: "Düzenle",
+    editOf: (name: string) => `Düzenle: ${name}`,
+    editTitle: (name: string) => `${name}: düzenle`,
+    editHint:
+      "Değişiklikler sonra yüklenen belgelerde geçerlidir; okunmuş belgeler aynı kalır. Örnekleriniz korunur. Yeni eklenen bilgiyi de örnekten öğretmek için yeni bir belgeyi onaylayıp örnek yapın.",
+    save: "Değişiklikleri kaydet",
+    saved: (name: string) => `${name} güncellendi.`,
     show: "Örnekleri göster",
     remove: "Kaldır",
     removeOf: (name: string) => `Örneği kaldır: ${name}`,
