@@ -138,8 +138,11 @@ export const api = {
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify({ role }),
     }),
-  removeMember: (id: string, csrfToken: string) =>
-    request<void>(memberPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } }),
+  removeMember: (id: string, keepApiKeys: boolean, csrfToken: string) =>
+    request<void>(`${memberPath(id)}?keep_api_keys=${keepApiKeys}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
   closeSessions: (id: string, csrfToken: string) =>
     request<void>(`${memberPath(id)}/sessions`, {
       method: "DELETE",

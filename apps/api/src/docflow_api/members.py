@@ -37,8 +37,11 @@ type Email = Annotated[
     ),
 ]
 MEMBERS = (
-    "SELECT id, email, role, created_at FROM (SELECT m.user_id AS id, u.email, m.role,"
-    " m.created_at FROM membership m JOIN user_account u ON u.id = m.user_id) AS member"
+    "SELECT id, email, role, created_at, api_keys FROM (SELECT m.user_id AS id, u.email, m.role,"
+    " m.created_at, ARRAY(SELECT k.name FROM api_key k WHERE k.created_by = m.user_id"
+    " AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())"
+    " ORDER BY k.created_at DESC, k.id) AS api_keys"
+    " FROM membership m JOIN user_account u ON u.id = m.user_id) AS member"
 )
 INVITATION_COLUMNS = "id, email, role, created_at, expires_at"
 
@@ -46,6 +49,7 @@ INVITATION_COLUMNS = "id, email, role, created_at, expires_at"
 class Member(Item):
     email: str
     role: Role
+    api_keys: list[str]
 
 
 class RoleChange(BaseModel):
@@ -157,13 +161,21 @@ def change_role(user_id: UUID, body: RoleChange, principal: Manager) -> Member:
 
 
 @router.delete("/members/{user_id}", status_code=204)
-def remove_member(user_id: UUID, principal: Manager) -> None:
-    """Üyelikle birlikte açık oturumları ve verdiği davetler de silinir."""
+def remove_member(user_id: UUID, principal: Manager, keep_api_keys: bool = False) -> None:
+    """Üyelikle birlikte oturumları ve davetleri silinir, oluşturduğu anahtarlar iptal edilir."""
     with principal.transaction() as connection:
         role = member_role(principal, connection, user_id)
         manage(principal, role)
         connection.execute("DELETE FROM membership WHERE user_id = %s", [user_id])
         keep_an_owner(connection)
+        if not keep_api_keys:
+            revoked = connection.execute(
+                "UPDATE api_key SET revoked_at = now()"
+                " WHERE created_by = %s AND revoked_at IS NULL RETURNING id",
+                [user_id],
+            ).fetchall()
+            for (key_id,) in revoked:
+                principal.audit(connection, "api_key.revoked", "api_key", key_id)
         principal.audit(connection, "member.removed", "user", user_id, {"role": role})
 
 
