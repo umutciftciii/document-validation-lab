@@ -5,11 +5,13 @@ Uçlar uygulamadan okunur. `CASES` içinde karşılığı olmayan yeni uç testi
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,6 +19,7 @@ import httpx2
 import psycopg
 import pytest
 import redis
+from docflow_core.admin import create_workspace, reset_password
 from docflow_core.db import tenant_transaction
 from docflow_core.passwords import hash_password
 from docflow_core.seed import ROLES, demo_id
@@ -61,6 +64,7 @@ WEBHOOK = {"url": "https://alici.invalid/", "subscribed_events": ["document.fail
 
 
 PASSWORD = "uzun-bir-parola"  # noqa: S105
+OTHER = "baska-bir-parola"
 
 
 def new_email() -> str:
@@ -95,15 +99,22 @@ def enroll(client: Client, tenant: str, role: str) -> str:
     return address
 
 
+def headers_of(response: httpx2.Response) -> dict[str, str]:
+    """Oturum açan yanıttaki çerez ve CSRF belirteci."""
+    assert response.status_code == 200, response.text
+    return {
+        "Cookie": f"docflow_session={response.cookies['docflow_session']}",
+        "X-CSRF-Token": response.json()["csrf_token"],
+    }
+
+
 def join(client: Client, tenant: str, role: str) -> tuple[str, dict[str, str]]:
     """Davetle katılan üyenin e-postası ve oturumu."""
+    reset_limits(client.stack)
     address = enroll(client, tenant, role)
     login = client.login(address, PASSWORD)
     assert login.json()["role"] == role
-    return address, {
-        "Cookie": f"docflow_session={login.cookies['docflow_session']}",
-        "X-CSRF-Token": login.json()["csrf_token"],
-    }
+    return address, headers_of(login)
 
 
 def schema_draft() -> dict[str, Any]:
@@ -191,7 +202,13 @@ CASES = {
     ("GET", "/v1/invitations"): Case(200),
     ("POST", "/v1/invitations"): Case(201, body=lambda: {"email": new_email(), "role": "viewer"}),
     ("DELETE", "/v1/invitations/{invitation_id}"): Case(204, target=invited),
+    ("DELETE", "/v1/members/{user_id}/sessions"): Case(204, target=member),
+    ("POST", "/v1/members/{user_id}/password-reset"): Case(201, target=member),
     ("POST", "/v1/auth/logout"): Case(204, ends_session=True),
+    ("POST", "/v1/auth/logout-all"): Case(204, ends_session=True),
+    ("POST", "/v1/auth/password"): Case(
+        200, body={"current_password": PASSWORD, "new_password": OTHER}, ends_session=True
+    ),
     ("GET", "/v1/auth/me"): Case(200),
     ("GET", "/v1/api-keys"): Case(200),
     ("POST", "/v1/api-keys"): Case(201, body=KEY_BODY),
@@ -280,7 +297,7 @@ def test_requires_credentials(client: Client, key: tuple[str, str]) -> None:
 @pytest.mark.parametrize("role", ROLES)
 def test_role_matrix(client: Client, key: tuple[str, str], role: str) -> None:
     case, operation = CASES[key], OPERATIONS[key]
-    headers = client.new_session(A, role) if case.ends_session else client.session(A, role)
+    headers = join(client, A, role)[1] if case.ends_session else client.session(A, role)
     response = run(client, key, headers)
     if role in operation["x-roles"]:
         assert response.status_code == case.success, response.text
@@ -630,6 +647,214 @@ def test_member_changes_are_audited(client: Client, admin: psycopg.Connection[An
     assert found is None
 
 
+# --- Parola ---
+
+
+def change(client: Client, headers: dict[str, str], current: str, new: str) -> httpx2.Response:
+    body = {"current_password": current, "new_password": new}
+    return client.call("POST", "/v1/auth/password", headers, body)
+
+
+def request_reset(client: Client, target: str, by: dict[str, str]) -> httpx2.Response:
+    return client.call("POST", f"/v1/members/{target}/password-reset", by)
+
+
+def use_reset(client: Client, token: str, password: str = OTHER) -> httpx2.Response:
+    body = {"token": token, "password": password}
+    return client.call("POST", "/v1/auth/password-reset/accept", body=body)
+
+
+def test_password_change_ends_other_sessions(client: Client, user: tuple[UUID, str]) -> None:
+    """Öbür çalışma alanındaki oturum da düşer; değiştiren tarayıcı yeni oturumla sürer."""
+    reset_limits(client.stack)
+    here, there = (
+        headers_of(client.login(user[1], "ortak-parola", tenant_id=str(demo_id(tenant))))
+        for tenant in (A, B)
+    )
+    assert code(change(client, here, "yanlış", OTHER)) == (403, "FORBIDDEN")
+    for bad in ("kisa", user[1].upper()):
+        assert code(change(client, here, "ortak-parola", bad)) == (422, "VALIDATION_FAILED")
+    assert me(client, there).status_code == 200
+    changed = change(client, here, "ortak-parola", OTHER)
+    fresh = headers_of(changed)
+    assert changed.json()["tenant"]["name"] == A
+    assert me(client, fresh).json() == changed.json()
+    for old in (here, there):
+        assert code(me(client, old)) == (401, "UNAUTHENTICATED")
+    assert code(change(client, fresh, OTHER, OTHER)) == (422, "VALIDATION_FAILED")
+    assert client.login(user[1], "ortak-parola").status_code == 401
+    assert client.login(user[1], OTHER, tenant_id=str(demo_id(B))).status_code == 200
+
+
+def test_password_guesses_are_limited_in_session(client: Client) -> None:
+    """Açık kalmış oturumu bulan kişi parolayı sınırsız deneyemez."""
+    _, headers = join(client, A, "viewer")
+    for _ in range(10):
+        assert code(change(client, headers, "yanlış", OTHER)) == (403, "FORBIDDEN")
+    assert code(change(client, headers, PASSWORD, OTHER)) == (429, "RATE_LIMITED")
+    reset_limits(client.stack)
+
+
+def test_login_racing_with_password_change(
+    client: Client, admin: psycopg.Connection[Any], user: tuple[UUID, str]
+) -> None:
+    """Eski parola denetlenirken parola değişirse oturum açılmaz."""
+    reset_limits(client.stack)
+    with ThreadPoolExecutor(1) as worker:
+        with admin.transaction():
+            admin.execute(
+                "UPDATE user_account SET password_hash = %s, sessions_valid_after = now()"
+                " WHERE id = %s",
+                [hash_password(OTHER), user[0]],
+            )
+            login = worker.submit(client.login, user[1], "ortak-parola", tenant_id=str(demo_id(A)))
+            time.sleep(1)
+            assert not login.done()
+        assert code(login.result()) == (401, "UNAUTHENTICATED")
+
+
+def test_logout_all_and_closing_member_sessions(client: Client, user: tuple[UUID, str]) -> None:
+    def sessions() -> list[dict[str, str]]:
+        return [
+            headers_of(client.login(user[1], "ortak-parola", tenant_id=str(demo_id(tenant))))
+            for tenant in (A, A, B)
+        ]
+
+    reset_limits(client.stack)
+    first, second, other = sessions()
+    path = f"/v1/members/{user[0]}/sessions"
+    assert client.call("DELETE", path, client.session(A)).status_code == 204
+    assert [me(client, h).status_code for h in (first, second, other)] == [401, 401, 200]
+
+    first, second, other = sessions()
+    response = client.call("POST", "/v1/auth/logout-all", first)
+    assert response.status_code == 204
+    assert "max-age=0" in response.headers["Set-Cookie"].lower()
+    assert [me(client, h).status_code for h in (first, second, other)] == [401, 401, 401]
+
+
+def test_reset_link_sets_password_once(client: Client) -> None:
+    address, headers = join(client, A, "viewer")
+    target = user_id(client, headers)
+    replaced = request_reset(client, target, client.session(A)).json()["token"]
+    token = request_reset(client, target, client.session(A)).json()["token"]
+    path = "/v1/auth/password-reset"
+    assert code(client.call("POST", path, body={"token": replaced})) == (404, "NOT_FOUND")
+    described = client.call("POST", path, body={"token": token})
+    assert described.json() == {"email": address, "tenant_name": A}
+    assert_matches_contract(described, SPEC["paths"][path]["post"])
+    assert me(client, headers).status_code == 200  # bağlantı vermek tek başına oturum düşürmez
+    assert code(use_reset(client, token, "kisa")) == (422, "VALIDATION_FAILED")
+    assert use_reset(client, token).status_code == 204
+    assert code(me(client, headers)) == (401, "UNAUTHENTICATED")
+    assert client.login(address, PASSWORD).status_code == 401
+    assert client.login(address, OTHER).status_code == 200
+    assert code(use_reset(client, token)) == (404, "NOT_FOUND")
+
+
+def test_reset_cannot_take_over_accounts(
+    client: Client, admin: psycopg.Connection[Any], user: tuple[UUID, str]
+) -> None:
+    """Başka çalışma alanına da üye hesap, sahibin hesabı ve kişinin kendisi sıfırlanamaz."""
+    owner, manager = client.session(A), client.session(A, "admin")
+    assert code(request_reset(client, str(user[0]), owner)) == (409, "INVALID_STATE")
+    owner_id = str(demo_id(A, "owner"))
+    assert code(request_reset(client, owner_id, manager)) == (403, "FORBIDDEN")
+    assert code(request_reset(client, owner_id, owner)) == (409, "INVALID_STATE")
+
+    # Kural bağlantı kullanılırken de geçerlidir: askıdaki alan da sayılır.
+    target = member(client, A)
+    token = request_reset(client, target, owner).json()["token"]
+    other = uuid4()
+    admin.execute(
+        "INSERT INTO tenant (id, name, status) VALUES (%s, %s, 'suspended')", [other, str(other)]
+    )
+    admin.execute("INSERT INTO membership VALUES (%s, %s, 'viewer')", [other, target])
+    assert code(use_reset(client, token)) == (404, "NOT_FOUND")
+    admin.execute("DELETE FROM membership WHERE tenant_id = %s", [other])
+    admin.execute("DELETE FROM tenant WHERE id = %s", [other])
+    admin.execute("UPDATE password_reset SET expires_at = now() WHERE user_id = %s", [target])
+    assert code(use_reset(client, token)) == (404, "NOT_FOUND")
+
+
+def test_reset_link_falls_with_rights_and_password_change(client: Client) -> None:
+    _, manager = join(client, A, "admin")
+    first = request_reset(client, member(client, A), manager).json()["token"]
+    path = f"/v1/members/{user_id(client, manager)}"
+    assert client.call("PATCH", path, client.session(A), {"role": "viewer"}).status_code == 200
+    _, headers = join(client, A, "viewer")
+    second = request_reset(client, user_id(client, headers), client.session(A)).json()["token"]
+    assert change(client, headers, PASSWORD, OTHER).status_code == 200
+    for token in (first, second):
+        assert code(use_reset(client, token, "ucuncu-bir-parola")) == (404, "NOT_FOUND")
+
+
+def test_password_changes_are_audited(client: Client, admin: psycopg.Connection[Any]) -> None:
+    _, headers = join(client, A, "viewer")
+    target = user_id(client, headers)
+    change(client, headers, PASSWORD, OTHER)
+    token = request_reset(client, target, client.session(A)).json()["token"]
+    use_reset(client, token, PASSWORD)
+    rows = admin.execute(
+        "SELECT action, actor_id::text, metadata FROM audit_event WHERE object_id = %s"
+        " AND action LIKE 'password.%%' ORDER BY created_at",
+        [target],
+    ).fetchall()
+    assert rows == [
+        ("password.changed", target, {}),
+        ("password.reset_requested", str(demo_id(A, "owner")), {}),
+        ("password.reset", target, {}),
+    ]
+
+
+# --- İşletim komutları ---
+
+
+@pytest.fixture
+def owner_db(stack: Stack) -> Iterator[psycopg.Connection[Any]]:
+    url = stack.database_url("docflow_owner", "DOCFLOW_OWNER_PASSWORD")
+    with psycopg.connect(url, autocommit=True) as connection:
+        yield connection
+
+
+def test_first_workspace_is_opened_by_command(
+    client: Client, owner_db: psycopg.Connection[Any]
+) -> None:
+    """Komuttan sonra sahip parolasını koyar, girer ve fatura akışını hazır bulur."""
+    reset_limits(client.stack)
+    path = Path(__file__).resolve().parents[2] / "packages/contracts/schemas/invoice.v1.json"
+    definition = json.loads(path.read_text(encoding="utf-8"))
+    name, address = f"Yeni {uuid4()}", new_email()
+    token = create_workspace(owner_db, name, address.upper(), definition)
+    assert token is not None
+    assert client.login(address, PASSWORD).status_code == 401
+    assert use_reset(client, token, PASSWORD).status_code == 204
+    login = client.login(address, PASSWORD)
+    assert (login.json()["role"], login.json()["tenant"]["name"]) == ("owner", name)
+    flows = client.call("GET", "/v1/flows", headers_of(login)).json()["items"]
+    assert [flow["name"] for flow in flows] == ["Alış faturaları"]
+    for bad in ((name, address), (" ", address), ("Başka", "gecersiz")):
+        with pytest.raises(ValueError, match="ad"):
+            create_workspace(owner_db, *bad, definition)
+    # Parolası olan kişi için bağlantı üretilmez; iki alana birden sahiptir.
+    assert create_workspace(owner_db, f"İkinci {uuid4()}", address, definition) is None
+    assert code(client.login(address, PASSWORD)) == (422, "VALIDATION_FAILED")
+    # Yöneticinin sıfırlayamadığı bu hesabı yalnızca işletim komutu sıfırlar.
+    assert use_reset(client, reset_password(owner_db, address)).status_code == 204
+    assert client.login(address, PASSWORD).status_code == 401
+    with pytest.raises(ValueError, match="hesap yok"):
+        reset_password(owner_db, new_email())
+
+
+def test_documented_command_prints_link(client: Client) -> None:
+    """docs/14'teki komut; imajda da çalışır ve çıktısı yalnızca bağlantıyı taşır."""
+    address = enroll(client, A, "viewer")
+    command = ["python", "-m", "docflow_core.admin", "reset-password", address]
+    output = client.stack.compose("run", "--rm", "--no-deps", "migrate", *command)
+    assert use_reset(client, output.strip().rpartition("#")[2]).status_code == 204
+    assert client.login(address, OTHER).status_code == 200
+
+
 # --- API anahtarı ---
 
 
@@ -750,7 +975,14 @@ def test_auth_functions_belong_to_restricted_role(admin: psycopg.Connection[Any]
         " FROM pg_proc p JOIN pg_roles o ON o.oid = p.proowner"
         " WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'auth\\_%'"
     ).fetchall()
-    names = {"auth_user", "auth_tenants", "auth_session", "auth_api_key", "auth_invitation"}
+    names = {
+        "auth_user",
+        "auth_tenants",
+        "auth_session",
+        "auth_api_key",
+        "auth_password_reset",
+        "auth_invitation",
+    }
     assert {row[0] for row in rows} == names
     for row in rows:
         assert row[1:] == ("docflow_auth", False, False, True, True, False), row[0]
