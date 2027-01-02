@@ -10,6 +10,7 @@ import { tr } from "@/messages/tr";
 import example from "../../../../packages/contracts/examples/result.needs-review.json";
 import nothing from "../../../../packages/contracts/examples/result.nothing-extracted.json";
 import { Account } from "./account";
+import { ApiKeys } from "./api-keys";
 import { DocumentList, merge } from "./document-list";
 import { DocumentView } from "./document-view";
 import { FlowSettings } from "./flow-settings";
@@ -694,6 +695,76 @@ test("yönetici olmayana üyeler sorulmaz", async () => {
   expect(await screen.findByText(tr.members.readOnly)).toBeTruthy();
   expect(calls.some(({ key }) => key === "GET /v1/members")).toBe(false);
   expect(screen.queryByRole("link", { name: tr.members.title })).toBeNull();
+});
+
+// --- API anahtarları ---
+
+const apiKey = (id: string, update = {}) => ({
+  id,
+  name: `Anahtar ${id}`,
+  prefix: `dfk_${id}`,
+  scopes: ["documents:read"],
+  created_by: "a@demo.example",
+  created_at: "2027-01-01T00:00:00Z",
+  expires_at: null,
+  revoked_at: null,
+  last_used_at: null,
+  ...update,
+});
+
+function showKeys(role: Session["role"] = "owner") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/api-keys"] = () =>
+    json({
+      items: [
+        apiKey("k1"),
+        apiKey("k2", { expires_at: "2020-01-01T00:00:00Z" }),
+        apiKey("k3", { revoked_at: "2027-01-01T00:00:00Z", created_by: null }),
+      ],
+      next_cursor: null,
+    });
+  render(
+    <SessionProvider>
+      <ApiKeys />
+    </SessionProvider>,
+  );
+}
+
+test("anahtar seçilen izinlerle açılır ve gizli değeri bir kez görünür", async () => {
+  showKeys();
+  await userEvent.type(await screen.findByLabelText(tr.apiKeys.name), " Muhasebe ");
+  await userEvent.click(screen.getByLabelText(tr.scope["documents:write"]));
+  await userEvent.selectOptions(screen.getByLabelText(tr.apiKeys.lifetime), tr.apiKeys.unlimited);
+  routes["POST /v1/api-keys"] = () =>
+    json({ api_key: apiKey("k4", { name: "Muhasebe" }), secret: "dfk_k4.gizli" }, 201);
+  await press(tr.apiKeys.create);
+  const secret = await screen.findByLabelText<HTMLInputElement>(tr.apiKeys.secretOf("Muhasebe"));
+  expect(secret.value).toBe("dfk_k4.gizli");
+  expect(body("POST /v1/api-keys")).toEqual({
+    name: "Muhasebe",
+    scopes: ["documents:read", "results:read", "flows:read"],
+    expires_at: null,
+  });
+  await press(tr.apiKeys.revokeOf("Anahtar k1"));
+  routes["DELETE /v1/api-keys/k1"] = () => new Response(null, { status: 204 });
+  expect(calls.some(({ key }) => key.startsWith("DELETE"))).toBe(false);
+  await press(tr.apiKeys.revokeConfirm);
+  expect(await screen.findByText(tr.apiKeys.revoked("Anahtar k1"))).toBeTruthy();
+  expect(screen.queryByDisplayValue("dfk_k4.gizli")).toBeNull();
+});
+
+test("süresi dolan ve iptal edilen anahtar ayrı durur, iptal edilemez", async () => {
+  showKeys();
+  expect(await screen.findByText(tr.apiKeys.closed(2))).toBeTruthy();
+  expect(screen.getByRole("button", { name: tr.apiKeys.revokeOf("Anahtar k1") })).toBeTruthy();
+  for (const id of ["k2", "k3"])
+    expect(screen.queryByRole("button", { name: tr.apiKeys.revokeOf(`Anahtar ${id}`) })).toBeNull();
+});
+
+test("geliştirici anahtarları göremez", async () => {
+  showKeys("developer");
+  expect(await screen.findByText(tr.apiKeys.readOnly)).toBeTruthy();
+  expect(calls.some(({ key }) => key === "GET /v1/api-keys")).toBe(false);
 });
 
 test("parola değişince sonraki istek yeni CSRF belirtecini taşır", async () => {

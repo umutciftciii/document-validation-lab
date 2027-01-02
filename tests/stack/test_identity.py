@@ -896,6 +896,24 @@ def test_key_secret_is_shown_once(client: Client, admin: psycopg.Connection[Any]
     assert client.call("GET", "/v1/flows", {"X-API-Key": secret[:-1]}).status_code == 401
 
 
+def test_key_names_its_creator_while_a_member(client: Client) -> None:
+    """Anahtar çalışma alanınındır: oluşturan çıkarılınca adı görünmez, anahtar çalışır."""
+    address, manager = join(client, A, "admin")
+    created = client.call("POST", "/v1/api-keys", manager, KEY_BODY).json()
+
+    def creator() -> str | None:
+        listed = client.call("GET", "/v1/api-keys", client.session(A)).json()["items"]
+        found = next(key for key in listed if key["id"] == created["api_key"]["id"])
+        value: str | None = found["created_by"]
+        return value
+
+    assert created["api_key"]["created_by"] == creator() == address
+    client.call("DELETE", f"/v1/members/{user_id(client, manager)}", client.session(A))
+    assert creator() is None
+    headers = {"X-API-Key": created["secret"]}
+    assert client.call("GET", "/v1/flows", headers).status_code == 200
+
+
 @pytest.mark.parametrize(
     "change",
     [

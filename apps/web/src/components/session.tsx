@@ -93,7 +93,10 @@ function Header({ session }: { session: Session }) {
       </span>
       <Link href="/hesap">{tr.account.title}</Link>
       {(session.role === "owner" || session.role === "admin") && (
-        <Link href="/uyeler">{tr.members.title}</Link>
+        <>
+          <Link href="/uyeler">{tr.members.title}</Link>
+          <Link href="/api-anahtarlari">{tr.apiKeys.title}</Link>
+        </>
       )}
       <Link href="/ayarlar">{tr.settings.title}</Link>
       {failure !== null && <span role="alert">{failure}</span>}
