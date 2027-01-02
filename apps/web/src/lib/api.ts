@@ -1,4 +1,7 @@
 import type {
+  ApiKey,
+  ApiKeyCreate,
+  ApiKeyCreated,
   DocumentAccepted,
   DocumentRecord,
   DocumentStatus,
@@ -22,6 +25,10 @@ import type {
   SchemaVersion,
   Session,
   TenantSettings,
+  Webhook,
+  WebhookCreate,
+  WebhookCreated,
+  WebhookDelivery,
 } from "@/lib/contract";
 import { tr } from "@/messages/tr";
 
@@ -97,6 +104,7 @@ export interface Credentials {
 
 export const documentPath = (id: string) => `/v1/documents/${encodeURIComponent(id)}`;
 const memberPath = (id: string) => `/v1/members/${encodeURIComponent(id)}`;
+const webhookPath = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`;
 const reviewPath = (id: string) => `/v1/reviews/${encodeURIComponent(id)}`;
 export const pagePath = (id: string, page: number) => `${documentPath(id)}/pages/${page}`;
 
@@ -146,6 +154,23 @@ export const api = {
       method: "DELETE",
       headers: { "X-CSRF-Token": csrfToken },
     }),
+  apiKeys: (signal: AbortSignal) => all<ApiKey>("/v1/api-keys", signal),
+  createApiKey: (key: ApiKeyCreate, csrfToken: string) =>
+    post<ApiKeyCreated>("/v1/api-keys", key, csrfToken),
+  revokeApiKey: (id: string, csrfToken: string) =>
+    request<void>(`/v1/api-keys/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
+  webhooks: (signal: AbortSignal) => all<Webhook>("/v1/webhooks", signal),
+  createWebhook: (webhook: WebhookCreate, csrfToken: string) =>
+    post<WebhookCreated>("/v1/webhooks", webhook, csrfToken),
+  deleteWebhook: (id: string, csrfToken: string) =>
+    request<void>(webhookPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } }),
+  deliveries: async (id: string, signal: AbortSignal) => {
+    const path = `${webhookPath(id)}/deliveries?limit=50`;
+    return (await request<Page<WebhookDelivery>>(path, { signal })).items;
+  },
   me: (signal: AbortSignal) => request<Session>("/v1/auth/me", { signal }),
   flows: (signal: AbortSignal) => request<Page<Flow>>("/v1/flows?limit=100", { signal }),
   /** Yayımlanmış şema sürümleri, en yeni önce. */

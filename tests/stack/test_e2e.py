@@ -382,6 +382,25 @@ def test_invited_member_joins_and_is_removed(page: Page, browser: Browser, stack
         assert secret not in logs
 
 
+def test_api_key_is_created_used_and_revoked(page: Page, client: Client) -> None:
+    name = f"Muhasebe {uuid4().hex[:6]}"
+    page.get_by_role("link", name="API anahtarları").click()
+    page.get_by_label("Ad", exact=True).fill(name)
+    page.get_by_role("button", name="Anahtar oluştur").click()
+    secret = page.get_by_label(f"Anahtar: {name}").input_value()
+    headers = {"X-API-Key": secret}
+    assert client.call("GET", "/v1/documents", headers).status_code == 200
+    assert client.call("GET", "/v1/webhooks", headers).status_code == 403  # seçilmeyen izin
+    page.reload()
+    assert secret not in page.content()
+    found = page.get_by_role("row").filter(has_text=name)
+    expect(found).not_to_contain_text("Hiç kullanılmadı")
+    found.get_by_role("button", name="İptal et").click()
+    page.get_by_role("button", name="Anahtarı iptal et").click()
+    expect(page.get_by_text(f"İptal edildi: {name}")).to_be_visible()
+    assert client.call("GET", "/v1/documents", headers).status_code == 401
+
+
 def test_rejected_type_is_processed_anyway(page: Page) -> None:
     choose(page, "e2e-irsaliye.pdf", make_waybill()[0])
     expect(row(page, "e2e-irsaliye.pdf")).to_contain_text("İnceleme bekliyor", timeout=READY)

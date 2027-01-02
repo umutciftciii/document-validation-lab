@@ -234,6 +234,29 @@ button.quiet.danger {
 .feedback:empty {
   display: none;
 }
+.settings fieldset {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+.flows .settings .check input {
+  width: 20px;
+}
+.content > details > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.content > p {
+  margin: 0;
+  color: var(--soft);
+}
 .link {
   display: grid;
   gap: 8px;
@@ -364,6 +387,12 @@ thead th.number {
 }
 .documents .number {
   text-align: right;
+}
+.address {
+  overflow-wrap: anywhere;
+}
+.documents small {
+  display: block;
 }
 .documents tbody th {
   font-weight: 600;
@@ -711,5 +740,9 @@ input[aria-invalid="true"] {
   }
   .documents td.number {
     display: none;
+  }
+  .documents td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--soft);
   }
 }
