@@ -30,6 +30,7 @@ APP = create_app(
         s3_secret_key=SecretStr("b"),
         s3_bucket="x",
         webhook_key=SecretStr("k" * 32),
+        totp_key=SecretStr("t" * 32),
         web_key=SecretStr("w" * 32),
     )
 )
@@ -115,6 +116,7 @@ def test_unexpected_error_hides_details() -> None:
             s3_secret_key=SecretStr("b"),
             s3_bucket="x",
             webhook_key=SecretStr("k" * 32),
+            totp_key=SecretStr("t" * 32),
             web_key=SecretStr("w" * 32),
         )
     )

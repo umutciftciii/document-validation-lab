@@ -27,6 +27,9 @@ import type {
   SchemaVersion,
   Session,
   TenantSettings,
+  TotpEnabled,
+  TotpSetup,
+  TotpStatus,
   Webhook,
   WebhookCreate,
   WebhookCreated,
@@ -102,6 +105,7 @@ export interface Credentials {
   email: string;
   password: string;
   tenant_id?: string;
+  code?: string;
 }
 
 export const documentPath = (id: string) => `/v1/documents/${encodeURIComponent(id)}`;
@@ -125,6 +129,13 @@ export const api = {
     request<void>("/v1/auth/logout-all", { method: "POST", headers: { "X-CSRF-Token": csrfToken } }),
   changePassword: (change: PasswordChange, csrfToken: string) =>
     post<Session>("/v1/auth/password", change, csrfToken),
+  totp: (signal: AbortSignal) => request<TotpStatus>("/v1/auth/totp", { signal }),
+  startTotp: (password: string, csrfToken: string) =>
+    post<TotpSetup>("/v1/auth/totp", { password }, csrfToken),
+  confirmTotp: (code: string, csrfToken: string) =>
+    post<TotpEnabled>("/v1/auth/totp/confirm", { code }, csrfToken),
+  disableTotp: (password: string, code: string, csrfToken: string) =>
+    post<void>("/v1/auth/totp/disable", { password, code }, csrfToken),
   invitation: (token: string) => post<InvitationInfo>("/v1/auth/invitation", { token }),
   acceptInvitation: (token: string, password: string) =>
     post<void>("/v1/auth/invitation/accept", { token, password }),
@@ -140,6 +151,11 @@ export const api = {
     }),
   removeMember: (id: string, keepApiKeys: boolean, csrfToken: string) =>
     request<void>(`${memberPath(id)}?keep_api_keys=${keepApiKeys}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
+  resetTotp: (id: string, csrfToken: string) =>
+    request<void>(`${memberPath(id)}/totp`, {
       method: "DELETE",
       headers: { "X-CSRF-Token": csrfToken },
     }),
@@ -174,6 +190,8 @@ export const api = {
     post<WebhookCreated>("/v1/webhooks", webhook, csrfToken),
   deleteWebhook: (id: string, csrfToken: string) =>
     request<void>(webhookPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } }),
+  rotateWebhookSecret: (id: string, keep_previous: boolean, csrfToken: string) =>
+    post<WebhookCreated>(`${webhookPath(id)}/secret`, { keep_previous }, csrfToken),
   deliveries: async (id: string, signal: AbortSignal) => {
     const path = `${webhookPath(id)}/deliveries?limit=50`;
     return (await request<Page<WebhookDelivery>>(path, { signal })).items;

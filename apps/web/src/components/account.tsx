@@ -2,21 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 
-import { ApiFailure, api, failureMessage } from "@/lib/api";
+import { api, failureMessage } from "@/lib/api";
 import { goTo } from "@/lib/navigation";
 import { tr } from "@/messages/tr";
 
 import { Notice } from "./notice";
 import { PasswordInput } from "./password-input";
+import { explainPassword } from "./password-failure";
+import { TwoStep } from "./two-step";
 import { handleSignedOut, useReplaceSession, useSession } from "./session";
-
-function explain(error: unknown): string {
-  if (!(error instanceof ApiFailure)) return failureMessage(error);
-  if (error.code === "FORBIDDEN") return tr.account.wrong;
-  if (error.status === 422) return tr.account.invalid;
-  if (error.status === 429) return tr.login.tooMany(Math.ceil((error.retryAfter ?? 60) / 60));
-  return error.message;
-}
 
 export function Account() {
   const session = useSession();
@@ -45,7 +39,7 @@ export function Account() {
       form.reset();
       setChanged(true);
     } catch (error) {
-      if (!handleSignedOut(error)) setFailure(explain(error));
+      if (!handleSignedOut(error)) setFailure(explainPassword(error));
     }
     setBusy(false);
   }
@@ -92,6 +86,7 @@ export function Account() {
           </button>
         </form>
       </section>
+      <TwoStep />
       <section aria-labelledby="sessions-title">
         <h2 id="sessions-title">{tr.account.sessions}</h2>
         <div className="settings">

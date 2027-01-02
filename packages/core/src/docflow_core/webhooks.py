@@ -1,4 +1,4 @@
-"""Webhook olayının kaydı, hedef adresin biçimi ve hedefin gizli değeri.
+"""Webhook olayının kaydı ve hedef adresin biçimi.
 
 Olay, belgenin durumunu değiştiren işlemin içinde yazılır: durum değiştiyse bildirimi kaybolmaz,
 değişmediyse bildirim gitmez (ADR-009). Gönderim ayrı süreçtedir.
@@ -6,16 +6,12 @@ değişmediyse bildirim gitmez (ADR-009). Gönderim ayrı süreçtedir.
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import ipaddress
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
-from cryptography.fernet import Fernet, MultiFernet
-from pydantic import SecretStr
 
 PORTS = frozenset({443, 8443})
 
@@ -78,23 +74,3 @@ def split_target(url: str) -> tuple[str, int, str]:
     if not public:
         raise ValueError("adres")
     return host, port, (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-
-
-class SecretBox:
-    """Hedefin gizli değerini veritabanında şifreli tutar.
-
-    Anahtar virgülle ayrılmış liste olabilir: ilki şifreler, hepsi çözer. Böylece değiştirilebilir.
-    """
-
-    def __init__(self, keys: SecretStr) -> None:
-        names = [key for key in keys.get_secret_value().split(",") if key]
-        if not names or any(len(key) < 32 for key in names):
-            raise ValueError("DOCFLOW_WEBHOOK_KEY en az 32 karakter olmalı")
-        digests = (hashlib.sha256(key.encode()).digest() for key in names)
-        self._box = MultiFernet([Fernet(base64.urlsafe_b64encode(digest)) for digest in digests])
-
-    def seal(self, secret: str) -> bytes:
-        return self._box.encrypt(secret.encode())
-
-    def open(self, sealed: bytes) -> str:
-        return self._box.decrypt(sealed).decode()

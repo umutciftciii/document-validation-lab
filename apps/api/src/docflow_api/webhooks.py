@@ -1,11 +1,12 @@
-"""Webhook hedefleri: `/v1/webhooks`. Gizli değer yalnızca oluşturma yanıtında görünür."""
+"""Webhook hedefleri: `/v1/webhooks`. Gizli değer yalnızca üretildiği yanıtta görünür."""
 
 import secrets
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from docflow_core.webhooks import SecretBox, split_target
+from docflow_core.secret_box import SecretBox
+from docflow_core.webhooks import split_target
 from fastapi import APIRouter, Depends, Request
 from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -21,7 +22,12 @@ Manager = Annotated[
 type EventType = Literal[
     "document.needs_review", "document.approved", "document.rejected", "document.failed"
 ]
-COLUMNS = "id, url, subscribed_events, enabled, created_at"
+COLUMNS = (
+    "id, url, subscribed_events, enabled, created_at, CASE WHEN previous_secret_expires_at > now()"
+    " THEN previous_secret_expires_at END AS previous_secret_expires_at"
+)
+# Alıcının yeni anahtara geçmesi için; son yeniden denemeden (yaklaşık 2,5 saat) uzundur.
+OVERLAP_HOURS = 24
 # Her olay her hedefe gider: sınırsız hedef, tek belgeyi istek yağmuruna çevirirdi.
 MAX_ENDPOINTS = 10
 DELIVERIES = (
@@ -34,6 +40,7 @@ class Webhook(Item):
     url: str
     subscribed_events: list[EventType]
     enabled: bool
+    previous_secret_expires_at: datetime | None
 
 
 class WebhookDelivery(Item):
@@ -67,9 +74,19 @@ class WebhookCreate(BaseModel):
         return value
 
 
+class WebhookSecretRotation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    keep_previous: bool
+
+
 class WebhookCreated(BaseModel):
     webhook: Webhook
     secret: str
+
+
+def new_secret() -> str:
+    return f"whsec_{secrets.token_urlsafe(32)}"
 
 
 @router.get("")
@@ -89,7 +106,7 @@ def list_webhooks(principal: Manager, request: Annotated[PageRequest, Depends()]
 @router.post("", status_code=201)
 def create_webhook(body: WebhookCreate, principal: Manager, request: Request) -> WebhookCreated:
     box: SecretBox = request.app.state.webhook_secrets
-    secret = f"whsec_{secrets.token_urlsafe(32)}"
+    secret = new_secret()
     with principal.transaction() as connection:
         principal.limit(connection, "webhook_endpoint", MAX_ENDPOINTS)
         webhook = (
@@ -106,6 +123,36 @@ def create_webhook(body: WebhookCreate, principal: Manager, request: Request) ->
         # Adres, sorgusunda gizli değer taşıyabilir; kayda yazılmaz.
         metadata = {"events": list(body.subscribed_events)}
         principal.audit(connection, "webhook.created", "webhook", webhook.id, metadata)
+    return WebhookCreated(webhook=webhook, secret=secret)
+
+
+@router.post("/{webhook_id}/secret", status_code=201)
+def rotate_webhook_secret(
+    webhook_id: UUID, body: WebhookSecretRotation, principal: Manager, request: Request
+) -> WebhookCreated:
+    """Üst üste yenilemede yalnızca son iki anahtar imzalar."""
+    box: SecretBox = request.app.state.webhook_secrets
+    secret = new_secret()
+    previous = (
+        f"secret_ciphertext, now() + interval '{OVERLAP_HOURS} hours'"
+        if body.keep_previous
+        else "NULL, NULL"
+    )
+    with principal.transaction() as connection:
+        webhook = (
+            connection.cursor(row_factory=class_row(Webhook))
+            .execute(
+                "UPDATE webhook_endpoint SET secret_ciphertext = %s,"  # noqa: S608
+                " (previous_secret_ciphertext, previous_secret_expires_at)"
+                f" = ROW({previous}) WHERE id = %s RETURNING {COLUMNS}",
+                [box.seal(secret), webhook_id],
+            )
+            .fetchone()
+        )
+        if webhook is None:
+            raise not_found()
+        metadata = {"keep_previous": body.keep_previous}
+        principal.audit(connection, "webhook.secret_rotated", "webhook", webhook.id, metadata)
     return WebhookCreated(webhook=webhook, secret=secret)
 
 

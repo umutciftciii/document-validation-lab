@@ -17,11 +17,12 @@ from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from docflow_api.access import MANAGERS, Access, Connection, Principal, Role, digest
-from docflow_api.auth import check_new_password, set_password
+from docflow_api.auth import check_new_password, lock_account, set_password
 from docflow_api.client_address import client_address
 from docflow_api.errors import ApiError, not_found, unauthenticated
 from docflow_api.pagination import Item, Page, PageRequest, page_sql
 from docflow_api.rate_limit import LoginLimiter
+from docflow_api.second_factor import Factor, read_factor, write_factor
 
 INVITATION_LIFETIME = timedelta(days=3)
 MAX_MEMBERS = 200
@@ -37,7 +38,8 @@ type Email = Annotated[
     ),
 ]
 MEMBERS = (
-    "SELECT id, email, role, created_at, api_keys FROM (SELECT m.user_id AS id, u.email, m.role,"
+    "SELECT id, email, role, created_at, api_keys, totp_enabled"
+    " FROM (SELECT m.user_id AS id, u.email, m.role, u.totp_enabled_at IS NOT NULL AS totp_enabled,"
     " m.created_at, ARRAY(SELECT k.name FROM api_key k WHERE k.created_by = m.user_id"
     " AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())"
     " ORDER BY k.created_at DESC, k.id) AS api_keys"
@@ -50,6 +52,7 @@ class Member(Item):
     email: str
     role: Role
     api_keys: list[str]
+    totp_enabled: bool
 
 
 class RoleChange(BaseModel):
@@ -186,6 +189,29 @@ def close_sessions(user_id: UUID, principal: Manager) -> None:
         manage(principal, member_role(principal, connection, user_id))
         connection.execute("DELETE FROM session WHERE user_id = %s", [user_id])
         principal.audit(connection, "member.sessions_closed", "user", user_id)
+
+
+@router.delete("/members/{user_id}/totp", status_code=204)
+def reset_totp(user_id: UUID, principal: Manager) -> None:
+    """Telefonunu ve kurtarma kodlarını kaybeden üye yalnızca parolasıyla girer."""
+    if user_id == principal.actor_id:
+        raise ApiError(409, "INVALID_STATE", "Kendinizinkini hesabınızdan kapatın.")
+    with principal.transaction() as connection:
+        manage(principal, member_role(principal, connection, user_id))
+        alone = connection.execute(
+            "SELECT auth_only_member(%s, %s)", [user_id, principal.tenant_id]
+        ).fetchone()
+        if alone != (True,):
+            raise ApiError(
+                409,
+                "INVALID_STATE",
+                "Bu hesap başka bir çalışma alanında da kullanılıyor; iki adımlı girişi buradan"
+                " kapatılamaz.",
+            )
+        lock_account(connection, user_id)
+        if read_factor(connection, user_id).enabled:
+            write_factor(connection, user_id, Factor(None, None, 0, []))
+            principal.audit(connection, "totp.reset", "user", user_id)
 
 
 @router.post("/members/{user_id}/password-reset", status_code=201)

@@ -2,6 +2,7 @@
 
 python -m docflow_core.admin create-workspace <ad> <sahibin e-postası> <invoice.v1.json>
 python -m docflow_core.admin reset-password <e-posta>
+python -m docflow_core.admin reset-totp <e-posta>
 
 Parola istenmez ve yazdırılmaz: kişi, çıktıdaki tek kullanımlık bağlantıyla kendi parolasını koyar.
 """
@@ -60,6 +61,26 @@ def create_workspace(
 
 def reset_password(connection: psycopg.Connection[Any], email: str) -> str:
     """Yöneticinin sıfırlayamadığı hesaplar için: tek sahip veya birden çok alanın üyesi."""
+    user_id, tenant_id = find_account(connection, email)
+    with tenant_transaction(connection, tenant_id):
+        audit(connection, tenant_id, "password.reset_requested", "user", user_id)
+        return password_link(connection, tenant_id, user_id)
+
+
+def reset_totp(connection: psycopg.Connection[Any], email: str) -> None:
+    """Telefonunu ve kurtarma kodlarını kaybeden, yöneticinin açamadığı hesaplar için."""
+    user_id, tenant_id = find_account(connection, email)
+    with tenant_transaction(connection, tenant_id):
+        connection.execute(
+            "UPDATE user_account SET totp_secret_ciphertext = NULL, totp_enabled_at = NULL,"
+            " totp_last_step = 0, totp_recovery_hashes = '{}' WHERE id = %s",
+            [user_id],
+        )
+        audit(connection, tenant_id, "totp.reset", "user", user_id)
+
+
+def find_account(connection: psycopg.Connection[Any], email: str) -> tuple[UUID, UUID]:
+    """Hesap ve üyesi olduğu etkin çalışma alanlarından biri."""
     with connection.transaction():
         connection.execute("SET LOCAL ROLE docflow_auth")  # tenant bilinmeden arayabilen rol
         row = connection.execute(
@@ -69,9 +90,7 @@ def reset_password(connection: psycopg.Connection[Any], email: str) -> str:
     if row is None:
         raise ValueError("etkin bir çalışma alanına üye böyle bir hesap yok")
     user_id, tenant_id = row
-    with tenant_transaction(connection, tenant_id):
-        audit(connection, tenant_id, "password.reset_requested", "user", user_id)
-        return password_link(connection, tenant_id, user_id)
+    return user_id, tenant_id
 
 
 def password_link(connection: psycopg.Connection[Any], tenant_id: UUID, user_id: UUID) -> str:
@@ -105,6 +124,12 @@ def main(arguments: list[str]) -> int:
                     token = create_workspace(connection, name, email, definition)
                 case ["reset-password", email]:
                     token = reset_password(connection, email)
+                case ["reset-totp", email]:
+                    reset_totp(connection, email)
+                    print(
+                        "Hazır. Kişi yalnızca parolasıyla girer ve iki adımlı girişi yeniden açar."
+                    )
+                    return 0
                 case _:
                     print(__doc__, file=sys.stderr)
                     return 2
