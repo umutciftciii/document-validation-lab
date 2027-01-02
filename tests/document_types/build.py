@@ -141,10 +141,17 @@ def invoice_html(number: int) -> str:
 def write(
     page: Page, folder: Path, name: str, kind: str, html: str, number: int
 ) -> dict[str, object]:
-    file_format, quality = KINDS[number % len(KINDS)]
     page.set_content(html)
     page.evaluate("document.fonts.ready")
     content = page.pdf(prefer_css_page_size=True, print_background=True)
+    return save(folder, name, kind, content, number)
+
+
+def save(
+    folder: Path, name: str, kind: str, content: bytes, number: int, turned: int = 0
+) -> dict[str, object]:
+    """`turned`: yan çekilmiş görüntünün derecesi."""
+    file_format, quality = KINDS[number % len(KINDS)]
     with pypdfium2.PdfDocument(content) as document:
         pages = len(document)
     if quality is not None:
@@ -153,11 +160,13 @@ def write(
             content = to_pdf(scanned, QUALITIES[quality])
         else:
             encode = to_jpeg if file_format == "jpg" else to_png
-            content = encode(scanned[0].image, QUALITIES[quality])
+            image = scanned[0].image.rotate(turned, expand=True)
+            content = encode(image, QUALITIES[quality])
     file = f"{name}.{file_format}"
     (folder / file).write_bytes(content)
     digest = hashlib.sha256(content).hexdigest()
-    return {"file": file, "sha256": digest, "quality": quality, "kind": kind, "pages": pages}
+    answer = {"file": file, "sha256": digest, "quality": quality, "kind": kind, "pages": pages}
+    return answer | ({"turned": turned} if turned else {})
 
 
 def main() -> None:
