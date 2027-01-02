@@ -12,7 +12,7 @@ import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -330,6 +330,56 @@ def test_flow_is_added_and_used(page: Page, client: Client) -> None:
     page.get_by_role("link", name="DocFlow AI").click()
     expect(page.get_by_role("button", name="Dosya seç")).to_be_enabled()
     expect(page.get_by_role("option", name="E2E masrafları")).to_have_count(0)
+
+
+def test_invited_member_joins_and_is_removed(page: Page, browser: Browser, stack: Stack) -> None:
+    """Davet, katılma, parola değiştirme ve çıkarma; belirteç hiçbir servisin günlüğüne düşmez."""
+    address, first, second = f"{uuid4()}@davet.example", "ilk-uzun-parola", "ikinci-uzun-parola"
+    page.get_by_role("link", name="Üyeler").click()
+    form = page.locator("form")
+    form.get_by_label("E-posta").fill(address)
+    form.get_by_label("Rol").select_option("İnceleyen")
+    page.get_by_role("button", name="Davet bağlantısı oluştur").click()
+    link = page.get_by_label(f"Davet bağlantısı: {address}").input_value()
+
+    context = browser.new_context(locale="tr-TR")
+    guest = context.new_page()
+    guest.goto(link)
+    expect(guest.get_by_text("İnceleyen rolüyle davet edildiniz")).to_be_visible()
+    assert "#" not in guest.url
+    guest.get_by_label("Parola", exact=True).fill("kisa")
+    guest.get_by_role("button", name="Katıl").click()
+    expect(guest.get_by_role("main").get_by_role("alert")).to_contain_text("En az 12 karakter")
+    guest.get_by_label("Parola", exact=True).fill(first)
+    guest.get_by_role("button", name="Katıl").click()
+    guest.get_by_role("link", name="Giriş yap").click()
+    guest.get_by_label("E-posta").fill(address)
+    guest.get_by_label("Parola").fill(first)
+    guest.get_by_role("button", name="Giriş yap").click()
+    expect(guest.get_by_role("link", name="Üyeler")).to_have_count(0)
+    guest.get_by_role("link", name="Hesabım").click()
+    guest.get_by_label("Mevcut parola").fill(first)
+    guest.get_by_label("Yeni parola").fill(second)
+    guest.get_by_role("button", name="Parolayı değiştir").click()
+    expect(guest.get_by_text("Parolanız değişti")).to_be_visible()
+
+    page.reload()
+    page.get_by_role("button", name=f"Parola bağlantısı: {address}").click()
+    reset = page.get_by_label(f"Parola bağlantısı: {address}").and_(page.locator("input"))
+    other = reset.input_value()
+    page.get_by_role("button", name=f"Çıkar: {address}").click()
+    page.get_by_role("button", name="Üyeyi çıkar").click()
+    expect(page.get_by_text(f"Çıkarıldı: {address}")).to_be_visible()
+    guest.reload()
+    guest.wait_for_url(re.compile("/giris"))
+    guest.goto(other)  # çıkarılan kişinin parola bağlantısı da düşer
+    expect(guest.get_by_role("main").get_by_role("alert")).to_contain_text("Bu bağlantı geçersiz")
+    context.close()
+
+    logs = stack.compose("logs", "web", "api")
+    assert "/v1/auth/invitation" in logs
+    for secret in (link.partition("#")[2], other.partition("#")[2], first, second, address):
+        assert secret not in logs
 
 
 def test_rejected_type_is_processed_anyway(page: Page) -> None:

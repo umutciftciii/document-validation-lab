@@ -207,6 +207,51 @@ button.quiet.danger {
   flex-wrap: wrap;
   gap: 8px;
 }
+.login p {
+  color: var(--soft);
+}
+.login label.check,
+.settings label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+}
+.check input,
+.login .check input {
+  min-height: 20px;
+  width: 20px;
+}
+/* İşlem listenin altından başlatılsa da sonucu ekranda kalır. */
+.feedback {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: 12px;
+  background: var(--ground);
+}
+.feedback:empty {
+  display: none;
+}
+.link {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+}
+.link label {
+  font-weight: 600;
+}
+.link span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.link input {
+  flex: 1 1 280px;
+}
 .scroll {
   overflow-x: auto;
 }

@@ -17,15 +17,16 @@ from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from docflow_api.access import MANAGERS, Access, Connection, Principal, Role, digest
+from docflow_api.auth import check_new_password, set_password
 from docflow_api.client_address import client_address
-from docflow_api.errors import ApiError, invalid, not_found, unauthenticated
+from docflow_api.errors import ApiError, not_found, unauthenticated
 from docflow_api.pagination import Item, Page, PageRequest, page_sql
 from docflow_api.rate_limit import LoginLimiter
 
 INVITATION_LIFETIME = timedelta(days=3)
 MAX_MEMBERS = 200
 MAX_INVITATIONS = 50
-MIN_PASSWORD = 12
+RESET_LIFETIME = timedelta(days=1)
 
 router = APIRouter(prefix="/v1")
 Manager = Annotated[Principal, Depends(Access(None, MANAGERS))]
@@ -71,19 +72,29 @@ class InvitationCreated(BaseModel):
     token: str
 
 
-class InvitationToken(BaseModel):
+class OneTimeToken(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     token: str = Field(min_length=1, max_length=256)
 
 
-class InvitationAccept(InvitationToken):
+class TokenAndPassword(OneTimeToken):
     password: str = Field(min_length=1, max_length=256)
 
 
 class InvitationInfo(BaseModel):
     email: str
     role: Role
+    tenant_name: str
+
+
+class PasswordResetCreated(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class PasswordResetInfo(BaseModel):
+    email: str
     tenant_name: str
 
 
@@ -156,6 +167,45 @@ def remove_member(user_id: UUID, principal: Manager) -> None:
         principal.audit(connection, "member.removed", "user", user_id, {"role": role})
 
 
+@router.delete("/members/{user_id}/sessions", status_code=204)
+def close_sessions(user_id: UUID, principal: Manager) -> None:
+    """Yalnızca bu çalışma alanındaki oturumlar."""
+    with principal.transaction() as connection:
+        manage(principal, member_role(principal, connection, user_id))
+        connection.execute("DELETE FROM session WHERE user_id = %s", [user_id])
+        principal.audit(connection, "member.sessions_closed", "user", user_id)
+
+
+@router.post("/members/{user_id}/password-reset", status_code=201)
+def request_password_reset(user_id: UUID, principal: Manager) -> PasswordResetCreated:
+    """Yeni parolayı yönetici değil, bağlantıyı açan kişi koyar."""
+    if user_id == principal.actor_id:
+        raise ApiError(409, "INVALID_STATE", "Kendi parolanızı hesabınızdan değiştirin.")
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + RESET_LIFETIME
+    with principal.transaction() as connection:
+        manage(principal, member_role(principal, connection, user_id))
+        connection.execute(
+            "DELETE FROM password_reset WHERE user_id = %s OR expires_at <= now()", [user_id]
+        )
+        connection.execute(
+            "INSERT INTO password_reset (tenant_id, user_id, token_hash, created_by, expires_at)"
+            " VALUES (%s, %s, %s, %s, %s)",
+            [principal.tenant_id, user_id, digest(token), principal.actor_id, expires_at],
+        )
+        # Kural tek yerde, fonksiyondadır: başka çalışma alanına da üye hesap sıfırlanamaz.
+        usable = connection.execute("SELECT FROM auth_password_reset(%s)", [digest(token)])
+        if usable.fetchone() is None:
+            raise ApiError(
+                409,
+                "INVALID_STATE",
+                "Bu hesap başka bir çalışma alanında da kullanılıyor; parolası buradan"
+                " sıfırlanamaz.",
+            )
+        principal.audit(connection, "password.reset_requested", "user", user_id)
+    return PasswordResetCreated(token=token, expires_at=expires_at)
+
+
 @router.get("/invitations")
 def list_invitations(
     principal: Manager, request: Annotated[PageRequest, Depends()]
@@ -224,7 +274,7 @@ def revoke_invitation(invitation_id: UUID, principal: Manager) -> None:
 
 def make_public_router(settings: ApiSettings) -> APIRouter:
     """Oturumsuz uçlar; kimlik yerine davet belirteci geçer."""
-    public = APIRouter(prefix="/v1/auth/invitation")
+    public = APIRouter(prefix="/v1/auth")
 
     def find(request: Request, token: str) -> tuple[UUID, UUID, InvitationInfo]:
         with request.app.state.pool.connection() as connection:
@@ -242,12 +292,12 @@ def make_public_router(settings: ApiSettings) -> APIRouter:
             InvitationInfo(email=email, role=role, tenant_name=tenant_name),
         )
 
-    @public.post("")
-    def describe(body: InvitationToken, request: Request) -> InvitationInfo:
+    @public.post("/invitation")
+    def describe(body: OneTimeToken, request: Request) -> InvitationInfo:
         return find(request, body.token)[2]
 
-    @public.post("/accept", status_code=204)
-    def accept(body: InvitationAccept, request: Request) -> None:
+    @public.post("/invitation/accept", status_code=204)
+    def accept(body: TokenAndPassword, request: Request) -> None:
         """Hesabı olan kişi kendi parolasıyla katılır; olmayan, yazdığı parolayla hesap açar."""
         invitation_id, tenant_id, info = find(request, body.token)
         pool = request.app.state.pool
@@ -263,11 +313,7 @@ def make_public_router(settings: ApiSettings) -> APIRouter:
             if not verify_password(password_hash, body.password):
                 raise unauthenticated()
         else:
-            if len(body.password) < MIN_PASSWORD or body.password.lower() == info.email:
-                raise invalid(
-                    f"Parola en az {MIN_PASSWORD} karakter olmalı ve e-postayla aynı olmamalıdır.",
-                    {"min_length": MIN_PASSWORD},
-                )
+            check_new_password(body.password, info.email)
             user_id, new_hash = uuid4(), hash_password(body.password)
         principal = Principal(pool, tenant_id, "user", user_id)
         try:
@@ -289,5 +335,39 @@ def make_public_router(settings: ApiSettings) -> APIRouter:
         except (psycopg.errors.UniqueViolation, psycopg.errors.InsufficientPrivilege) as error:
             # Aynı anda ikinci kabul veya iptal; davet artık geçerli değildir.
             raise not_found() from error
+
+    def find_reset(connection: Connection, token: str) -> tuple[UUID, UUID, str, UUID, str]:
+        row = connection.execute(
+            "SELECT reset_id, tenant_id, tenant_name, user_id, email FROM auth_password_reset(%s)",
+            [digest(token)],
+        ).fetchone()
+        if row is None:
+            raise not_found()
+        reset_id, tenant_id, tenant_name, user_id, email = row
+        return reset_id, tenant_id, tenant_name, user_id, email
+
+    @public.post("/password-reset")
+    def describe_reset(body: OneTimeToken, request: Request) -> PasswordResetInfo:
+        with request.app.state.pool.connection() as connection:
+            _, _, tenant_name, _, email = find_reset(connection, body.token)
+        return PasswordResetInfo(email=email, tenant_name=tenant_name)
+
+    @public.post("/password-reset/accept", status_code=204)
+    def reset_password(body: TokenAndPassword, request: Request) -> None:
+        pool = request.app.state.pool
+        with pool.connection() as connection:
+            _, tenant_id, _, user_id, email = find_reset(connection, body.token)
+        check_new_password(body.password, email)
+        new_hash = hash_password(body.password)
+        principal = Principal(pool, tenant_id, "user", user_id)
+        with principal.transaction() as connection:
+            connection.execute(
+                "SELECT FROM user_account WHERE id = %s FOR NO KEY UPDATE", [user_id]
+            )
+            # Aynı anda ikinci kullanım veya arada değişen yetki: kilitten sonra yeniden sorulur.
+            reset_id = find_reset(connection, body.token)[0]
+            connection.execute("DELETE FROM password_reset WHERE id = %s", [reset_id])
+            set_password(connection, user_id, new_hash)
+            principal.audit(connection, "password.reset", "user", user_id)
 
     return public
