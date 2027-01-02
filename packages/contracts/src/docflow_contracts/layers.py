@@ -54,7 +54,11 @@ class ClassifierAdapter(Protocol):
 class ExtractorAdapter(Protocol):
     version: str
 
-    def extract(self, text: DocumentText, schema: DocumentSchema) -> Extraction: ...
+    def extract(
+        self, text: DocumentText, schema: DocumentSchema, own_ids: Collection[str] = ()
+    ) -> Extraction:
+        """`own_ids`: belgeyi yükleyen kuruluşun kendi numaraları; alıcı ile satıcıyı ayırır."""
+        ...
 
 
 class Validator(Protocol):

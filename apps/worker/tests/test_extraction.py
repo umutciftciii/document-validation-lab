@@ -56,14 +56,14 @@ ANSWER: dict[str, Any] = {
 }
 
 
-def page_of(drawing: str, number: int = 1) -> Page:
+def page_of(drawing: str, number: int = 1, step: float = 0.018) -> Page:
     """Eşit aralıklı yazı: her karakter sayfanın yüzde biri genişliğindedir."""
     words = []
     for index, line in enumerate(drawing.strip("\n").splitlines()):
         column = 0
         for part in line.split(" "):
             if part:
-                x, y = column / 100, 0.02 + index * 0.018
+                x, y = column / 100, 0.02 + index * step
                 words.append(Word(text=part, bbox=(x, y, x + len(part) / 100, y + 0.014)))
             column += len(part) + 1
     return Page(number=number, source="ocr", words=words)
@@ -176,6 +176,56 @@ def test_tax_id_given_to_the_buyer_by_mistake_is_returned() -> None:
     assert tax_id(None, buyer_tax_id="0000201775") == ("0000201775", None)
     assert tax_id("000093831", supplier_registry_number="0000201775") == ("0000201775", None)
     assert tax_id(None, buyer_tax_id="0000938315") == (None, "not_found")
+
+
+OURS = "0000938315"  # PARTIES'teki alıcı: belgeyi yükleyen çalışma alanı
+THEIRS = "0000201775"
+SWAPPED = {
+    "supplier_name": "Alıcı Ticaret Ltd.",
+    "supplier_tax_id": OURS,
+    "buyer_name": "Örnek Çelik A.Ş.",
+    "buyer_tax_id": THEIRS,
+}
+
+
+def supplier(
+    answer: dict[str, Any], drawing: str = PARTIES, own: str = OURS
+) -> tuple[object, object, list[str]]:
+    result = assemble(answer, read(drawing), SCHEMA, [own])
+    name, number = result.fields["supplier_name"].value, result.fields["supplier_tax_id"].value
+    return name, number, list(result.reasons)
+
+
+def test_buyer_read_as_supplier_is_corrected_and_marked() -> None:
+    right = ("Örnek Çelik A.Ş.", THEIRS, ["SUPPLIER_CORRECTED"])
+    assert supplier(SWAPPED) == right
+    assert supplier(SWAPPED | {"buyer_name": None}) == right
+    assert supplier(SWAPPED | {"supplier_name": "Örnek Çelik A.Ş."}) == right
+    assert supplier(SWAPPED | {"buyer_name": None, "buyer_tax_id": None}) == right
+
+
+def test_right_supplier_is_neither_changed_nor_marked() -> None:
+    answer = {"supplier_name": "Örnek Çelik A.Ş.", "supplier_tax_id": THEIRS}
+    assert supplier(answer) == ("Örnek Çelik A.Ş.", THEIRS, [])
+    assert supplier(answer | {"supplier_tax_id": None}) == ("Örnek Çelik A.Ş.", THEIRS, [])
+
+
+def test_supplier_without_a_printed_number_has_none() -> None:
+    drawing = PARTIES.replace("VKN: Örnek V.D. 0000201775", "")
+    name, number, reasons = supplier(SWAPPED | {"buyer_tax_id": None}, drawing)
+    assert (number, reasons) == (None, ["SUPPLIER_CORRECTED"])
+    assert name != "Alıcı Ticaret Ltd."
+
+
+def test_unclear_parties_are_left_for_the_warning() -> None:
+    """Denetim haneleri tutan telefon satıcı numarası değildir."""
+    phone = PARTIES.replace("VKN: Örnek V.D. ", "Telefon: ")
+    unsure = SWAPPED | {"buyer_tax_id": None}
+    assert supplier(unsure, phone) == ("Alıcı Ticaret Ltd.", OURS, [])
+    two = PARTIES + "VKN: 0000161561"
+    assert supplier(unsure, two) == ("Alıcı Ticaret Ltd.", OURS, [])
+    elsewhere = supplier(SWAPPED, own="0000161561")  # bizim numaramız belgede basılı değil
+    assert elsewhere == ("Alıcı Ticaret Ltd.", OURS, [])
 
 
 def test_foreign_tax_id_keeps_its_parts() -> None:
@@ -541,6 +591,74 @@ def test_company_form_on_the_next_line_belongs_to_the_name() -> None:
     assert name.evidence.bbox == pytest.approx((0, 0.02, 0.29, 0.052))
 
 
+def named(answer: str, drawing: str) -> object:
+    return assemble({"supplier_name": answer}, read(drawing), SCHEMA).fields["supplier_name"].value
+
+
+WRAPPED = """
+Örnek Deniz Ürünleri ve        Tarih: 05-06-2026
+Soğutma A.Ş.                   Belge: ORN2026000004883
+Deneme Mah. 4. Sok. No: 12
+Kurgu / Türkiye
+"""
+
+
+@pytest.mark.parametrize("answer", ["Örnek Deniz Ürünleri ve", "Soğutma A.Ş."])
+def test_wrapped_name_is_read_whole(answer: str) -> None:
+    assert named(answer, WRAPPED) == "Örnek Deniz Ürünleri ve Soğutma A.Ş."
+
+
+def test_line_under_a_name_that_still_had_room_is_not_part_of_it() -> None:
+    """Alt satırdaki sözcük üste sığardı: unvan bölünmemiştir."""
+    other = """
+Serap Örnek
+Başka Ticaret A.Ş.
+Deneme Mahallesi 4. Sokak No: 12
+"""
+    assert named("Serap Örnek", other) == "Serap Örnek"
+    title = """
+SATIŞ FATURASI
+Örnek Çelik A.Ş.
+Deneme Mahallesi 4. Sokak No: 12
+"""
+    assert named("Örnek Çelik A.Ş.", title) == "Örnek Çelik A.Ş."
+
+
+def test_address_under_a_full_name_is_not_part_of_it() -> None:
+    drawing = """
+Örnek Deniz Ürünleri ve Ticaret
+Deneme Mahallesi Kurgu Bulvarı
+No: 12
+"""
+    assert named("Örnek Deniz Ürünleri ve Ticaret", drawing) == "Örnek Deniz Ürünleri ve Ticaret"
+
+
+def test_name_does_not_continue_in_the_next_column() -> None:
+    drawing = """
+Alıcı Gıda ve İthalat Ltd.        Örnek Ev Tekstili
+Şti.                              A.Ş.
+Deneme Cad. No: 4                 Örnek Sok. No: 12
+"""
+    assert named("Örnek Ev Tekstili Şti.", drawing) == "Örnek Ev Tekstili A.Ş."
+
+
+@pytest.mark.parametrize(
+    ("printed", "answer", "value"),
+    [
+        ("Yapi Örnek A.ş.", "Yapı Örnek A.ş.", "Yapı Örnek A.Ş."),
+        ("Örnek Ltd. Ști.", "Örnek Ltd. Şti.", "Örnek Ltd. Şti."),
+        ("Örnek Celik A.Ş.", "Örnek Çelik A.Ş.", "Örnek Celik A.Ş."),
+    ],
+    ids=["ı ve ş", "romence ş", "başka harf"],
+)
+def test_letters_ocr_confuses_follow_the_model(printed: str, answer: str, value: str) -> None:
+    found = assemble({"supplier_name": answer}, read(printed), SCHEMA).fields["supplier_name"]
+    assert (found.value, found.raw_value) == (value, printed)
+    page = page_of(printed).model_copy(update={"source": "text_layer"})
+    exact = assemble({"supplier_name": answer}, DocumentText(pages=[page]), SCHEMA)
+    assert exact.fields["supplier_name"].value == printed
+
+
 TOTALS = """
 Kalem                  Tutar
 Oluklu koli            40,00
@@ -627,3 +745,132 @@ def test_totals_side_by_side_are_not_a_line_item() -> None:
         INVOICE + "\n                                62   87.726,80 TRY       1,00       87.726,80"
     )
     assert len(extract(drawing=drawing).tables["line_items"]) == 2
+
+
+# --- Hizası farklı metin sütunları ---
+
+WHOLE = ["Ahşap yapboz seti 48 parça kutulu", "Kurye işi", "Sulama sistemi montajı ve devreye alma"]
+
+
+def item(text: str, quantity: str, price: str | None, total: str | None) -> dict[str, Any]:
+    return {"description": text, "quantity": quantity, "unit_price": price, "line_total": total}
+
+
+def rows_of(drawing: str, *items: dict[str, Any]) -> list[dict[str, Any]]:
+    found = assemble({"line_items": list(items)}, read(drawing), SCHEMA).tables["line_items"]
+    return [values(row) for row in found]
+
+
+def aligned(drawing: str, column: int, end: int, side: str) -> str:
+    """Metin sütununu sağa veya ortaya hizalar."""
+    lines = []
+    for line in drawing.strip("\n").splitlines():
+        text = line[column:end].strip()
+        lines.append(f"{line[:column]}{text:{side}{end - column}}{line[end:]}")
+    return "\n".join(lines)
+
+
+TABLE = """
+No  Ürün                     Adet        Fiyat        Tutar
+    Ahşap yapboz seti
+1   48 parça kutulu             2        10,00        20,00
+2   Kurye işi                   3         5,00        15,00
+    Sulama sistemi
+    montajı ve devreye
+3   alma                        1        40,00        40,00
+"""
+
+
+@pytest.mark.parametrize("side", [">", "^"], ids=["sağ", "orta"])
+def test_text_column_may_be_aligned_right_or_centered(side: str) -> None:
+    drawing = aligned(TABLE, 4, 26, side)
+    given = [
+        item("Ahşap yapboz seti 48 parça kutulu", "2", "10,00", "20,00"),
+        item("Kurye işi", "3", "5,00", "15,00"),
+        item("montajı ve devreye", "1", "40,00", "40,00"),
+    ]
+    assert [row["description"] for row in rows_of(drawing, *given)] == WHOLE
+
+
+def test_row_whose_numbers_stand_between_two_lines_of_text_is_found() -> None:
+    """Model üçüncü kalemi atladı; sayıları birbirini doğruluyor, metni üstünde ve altında."""
+    drawing = """
+Ürün                      Adet        Fiyat        Tutar
+
+Kurye işi                    3         5,00        15,00
+
+Nakliye                      2        10,00        20,00
+
+Sulama sistemi
+                             4        40,00       160,00
+montajı
+"""
+    given = [item("Kurye işi", "3", "5,00", "15,00"), item("Nakliye", "2", "10,00", "20,00")]
+    text = DocumentText(pages=[page_of(drawing, step=0.009)])
+    result = assemble({"line_items": given}, text, SCHEMA).tables["line_items"]
+    found = [values(row) for row in result]
+    assert found[2:] == [
+        {
+            "description": "Sulama sistemi montajı",
+            "quantity": "4",
+            "unit_price": "40.00",
+            "line_total": "160.00",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("total", "moved"), [("35,00", True), ("85,00", False)], ids=["toplamı basılı", "değil"]
+)
+def test_only_amount_column_is_the_line_total_if_it_adds_up(total: str, moved: bool) -> None:
+    drawing = f"""
+Ürün                      Adet        Bedel
+Kurye işi                    3        15,00
+Nakliye                      2        20,00
+Matrah                                {total}
+"""
+    found = rows_of(
+        drawing, item("Kurye işi", "3", "15,00", None), item("Nakliye", "2", "20,00", None)
+    )
+    name, other = ("line_total", "unit_price") if moved else ("unit_price", "line_total")
+    assert [row[name] for row in found] == ["15.00", "20.00"]
+    assert [row[other] for row in found] == [None, None]
+
+
+def test_discount_that_matches_one_row_by_chance_is_not_a_unit_price() -> None:
+    drawing = """
+Ürün                      Adet     İndirim        Tutar
+Hdmi kablo                   5       20,00       113,00
+Boru                         1       12,00        71,00
+Kurye işi                    2       18,00       168,00
+"""
+    found = rows_of(
+        drawing,
+        item("Hdmi kablo", "5", "20,00", "113,00"),
+        item("Boru", "1", "12,00", "71,00"),
+        item("Kurye işi", "2", "18,00", "168,00"),
+    )
+    assert [row["unit_price"] for row in found] == [None, None, None]
+
+
+def test_second_line_of_the_heading_is_not_part_of_the_first_row() -> None:
+    drawing = """
+Ürün
+                          Adet        Fiyat        Tutar
+Açıklaması
+Ahşap yapboz seti
+48 parça kutulu              2        10,00        20,00
+Kurye işi
+kentler arası                3         5,00        15,00
+"""
+    found = rows_of(
+        drawing,
+        item("Ahşap yapboz seti 48 parça kutulu", "2", "10,00", "20,00"),
+        item("Kurye işi kentler arası", "3", "5,00", "15,00"),
+    )
+    assert [row["description"] for row in found] == [WHOLE[0], "Kurye işi kentler arası"]
+
+
+def test_colon_before_a_value_is_not_part_of_it() -> None:
+    found = assemble({"invoice_number": "MYT36160"}, read("Fatura No  :MYT36160"), SCHEMA)
+    assert found.fields["invoice_number"].value == "MYT36160"

@@ -6,7 +6,7 @@ Hiçbir değer hesaplanıp yazılmaz: aritmetik, belgede basılı sayılar aras�
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from decimal import Decimal
 from itertools import combinations
 
@@ -20,7 +20,9 @@ from docflow_contracts.types import (
 )
 
 from docflow_worker.layers.extraction.grounding import NOT_FOUND, UNPROVEN, Grounded, Row
-from docflow_worker.layers.extraction.reading import Line, Number, Reading, fold, join, segments
+from docflow_worker.layers.extraction.names import whole_name
+from docflow_worker.layers.extraction.parties import settle_parties
+from docflow_worker.layers.extraction.reading import Line, Number, Reading, join, segments
 
 TABLE = "line_items"
 CENT = Decimal("0.01")
@@ -61,7 +63,6 @@ COLUMNS: dict[str, ValueType] = {
     "line_total": "decimal",
 }
 TAX_ID = re.compile(r"\d{10}|[1-9]\d{10}")  # VKN veya TCKN
-LEGAL_FORM = frozenset(["as", "ltd", "sti", "san", "tic", "ve", "limited", "sirketi", "anonim"])
 REGISTRY = re.compile(r"\d{16}")  # MERSİS
 ALIGNED = 0.03  # sayfa genişliğine oranla
 VAT_COUNTRY = re.compile(
@@ -197,7 +198,24 @@ def settle_amounts(result: Grounded, reading: Reading) -> None:
             row["unit_price"] = reading.number_value(price)
             row["line_total"] = reading.number_value(balanced[line])
             row["description"] = without_quantity(row["description"], quantity)
+    settle_lone_amounts(rows, reading)
     settle_prices([row for _, row in rows])
+
+
+def settle_lone_amounts(rows: list[tuple[int, Row]], reading: Reading) -> None:
+    """Tablodaki tek tutar sütunu, toplamı aşağıda basılıysa birim fiyat değil satır tutarıdır."""
+    prices = [amount(row["unit_price"]) for _, row in rows]
+    lone = [price for price in prices if price is not None]
+    if not rows or len(lone) < len(rows) or any(row["line_total"].evidence for _, row in rows):
+        return
+    last = max(line for line, _ in rows)
+    below = {n.value for n in reading.numbers if n.line > last and not n.percent}
+    gross = [
+        (amount(row["quantity"]) or 1) * price for (_, row), price in zip(rows, lone, strict=True)
+    ]
+    if sum(lone) in below and (gross == lone or sum(gross) not in below):
+        for _, row in rows:
+            row["line_total"], row["unit_price"] = row["unit_price"], NOT_FOUND
 
 
 def without_quantity(text: FieldValue, quantity: Number) -> FieldValue:
@@ -219,7 +237,10 @@ def without_quantity(text: FieldValue, quantity: Number) -> FieldValue:
 
 
 def settle_prices(rows: list[Row]) -> None:
-    """Hiçbir satırda miktarla çarpımı tutara yaklaşmayan sütun birim fiyat değildir."""
+    """Hiçbir satırda miktarla çarpımı tutara yaklaşmayan sütun birim fiyat değildir.
+
+    Satırların yarısından çoğunda tutarın çok altında kalan da değildir: iskonto tutarı küçültür.
+    """
     full = [
         (quantity * price, total)
         for row in rows
@@ -228,7 +249,9 @@ def settle_prices(rows: list[Row]) -> None:
         and (total := amount(row["line_total"])) is not None
     ]
     # Vergi veya iskonto farkı bu sınırın içinde kalır.
-    if len(full) >= 2 and not any(total * 2 / 3 <= gross <= total * 3 / 2 for gross, total in full):
+    near = sum(total * 2 / 3 <= gross <= total * 3 / 2 for gross, total in full)
+    low = sum(gross < total * 2 / 3 for gross, total in full)
+    if len(full) >= 2 and (near == 0 or 2 * low > len(full)):
         for row in rows:
             if row["unit_price"].value is not None:
                 row["unit_price"] = UNPROVEN
@@ -303,37 +326,21 @@ def amount(value: FieldValue) -> Decimal | None:
 # --- Taraflar ve numaralar ---
 
 
-def settle_header(answer: Mapping[str, object], result: Grounded, reading: Reading) -> None:
+def settle_header(
+    answer: Mapping[str, object],
+    result: Grounded,
+    reading: Reading,
+    own_ids: Collection[str] = (),
+) -> None:
     fields = result.fields
     fields["supplier_name"] = whole_name(fields["supplier_name"], reading)
     fields["supplier_tax_id"] = settle_tax_id(answer, fields, reading)
+    if settle_parties(answer, fields, reading, own_ids):
+        result.reasons.append("SUPPLIER_CORRECTED")
+    fields["supplier_name"] = whole_name(fields["supplier_name"], reading)
     number = fields["invoice_number"].value
     if number is not None and not any(c.isdigit() for c in str(number)):
         fields["invoice_number"] = NOT_FOUND  # belgenin başlığı veya türü
-
-
-def whole_name(given: FieldValue, reading: Reading) -> FieldValue:
-    """Alt satıra taşan `Şti.` veya `A.Ş.` unvana eklenir."""
-    evidence = given.evidence
-    if not (evidence and evidence.bbox and evidence.page):
-        return given
-    x0, y0, x1, y1 = evidence.bbox
-    for part in (part for line in reading.lines for part in segments(line)):
-        box = join(part)
-        height = part[0].height
-        below = part[0].page == evidence.page and y0 + height / 2 <= box[1] <= y1 + height
-        if below and abs(box[0] - x0) <= 0.01 and all(fold(t.text) in LEGAL_FORM for t in part):
-            more = " ".join(token.text for token in part)
-            if str(given.value).endswith(more):
-                return given
-            raw = f"{evidence.excerpt} {more}"
-            union = (min(x0, box[0]), y0, max(x1, box[2]), max(y1, box[3]))
-            return FieldValue(
-                value=f"{given.value} {more}",
-                raw_value=raw,
-                evidence=evidence.model_copy(update={"bbox": union, "excerpt": raw}),
-            )
-    return given
 
 
 def settle_tax_id(answer: Mapping[str, object], fields: Row, reading: Reading) -> FieldValue:

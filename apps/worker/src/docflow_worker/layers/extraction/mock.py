@@ -7,6 +7,7 @@ Tanımadığı metinde bütün alanlar boş ve nedenlidir. Sonuç her zaman `MOC
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from functools import cached_property
 from importlib.resources import files
 from typing import Any
@@ -23,7 +24,9 @@ class MockExtractor:
         known: dict[str, Any] = json.loads(text)
         return known
 
-    def extract(self, text: DocumentText, schema: DocumentSchema) -> Extraction:
+    def extract(
+        self, text: DocumentText, schema: DocumentSchema, own_ids: Collection[str] = ()
+    ) -> Extraction:
         known = self._known.get(text.digest)
         if known is None or known["schema"] != [schema.name, schema.version]:
             missing = FieldValue.missing("extraction_failed")

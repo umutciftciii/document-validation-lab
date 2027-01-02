@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from difflib import SequenceMatcher
@@ -155,7 +155,9 @@ def parse_date(text: str) -> str | None:
 class RuleExtractor:
     version = "rules-1"
 
-    def extract(self, text: DocumentText, schema: DocumentSchema) -> Extraction:
+    def extract(
+        self, text: DocumentText, schema: DocumentSchema, own_ids: Collection[str] = ()
+    ) -> Extraction:
         return Reader(text).extraction(schema)
 
 
