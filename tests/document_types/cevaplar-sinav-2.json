@@ -1,0 +1,672 @@
+{
+  "documents": [
+    {
+      "file": "d00.pdf",
+      "sha256": "9d22521cf3be4294fc07f2a21235826d512010b9c22c119a5c320a276be0e0be",
+      "quality": null,
+      "kind": "irsaliye",
+      "pages": 1
+    },
+    {
+      "file": "d01.pdf",
+      "sha256": "4ab1d95fc719be3e0d44373fcb8da30345db881b8dfa67af8c232f19a0a9a4c4",
+      "quality": "tarama",
+      "kind": "mal kabul",
+      "pages": 1
+    },
+    {
+      "file": "d02.jpg",
+      "sha256": "e18bfe684540893bb45fa2f84e129a4758081a10c9261aaea4b2bfb843d915e1",
+      "quality": "foto",
+      "kind": "sipariş",
+      "pages": 1,
+      "turned": 90
+    },
+    {
+      "file": "d03.pdf",
+      "sha256": "de2c07f97ed5ee598c5346b75a3095171bf1aa26f87f5270ca817dc00e9972d6",
+      "quality": null,
+      "kind": "teklif",
+      "pages": 1
+    },
+    {
+      "file": "d04.png",
+      "sha256": "419c56cdf9e5f0f1b348ebd6566296611cc38a15c31e56bcf089b8052c19cf84",
+      "quality": "temiz",
+      "kind": "proforma",
+      "pages": 1
+    },
+    {
+      "file": "d05.pdf",
+      "sha256": "72112594869c3982c812cc722152b0e1117a637a7e643902b983e79f17874f49",
+      "quality": null,
+      "kind": "ekstre",
+      "pages": 1
+    },
+    {
+      "file": "d06.pdf",
+      "sha256": "4a1a2de57e150ca732e2aceade1caf1914ae817b4ca04a560b81ab3ff2379a6a",
+      "quality": "tarama",
+      "kind": "fatura raporu",
+      "pages": 1
+    },
+    {
+      "file": "d07.jpg",
+      "sha256": "9275602e2f153f624084f0c3dbb347501614def8ba99fb6e6e8f51e35491d8e2",
+      "quality": "foto",
+      "kind": "yazı",
+      "pages": 1
+    },
+    {
+      "file": "d08.pdf",
+      "sha256": "075635bd31484b4c3547c4de034ef4ff89088da67f2b2b793c31d79f87a37c11",
+      "quality": null,
+      "kind": "satış fişi",
+      "pages": 1
+    },
+    {
+      "file": "d09.png",
+      "sha256": "3a61fb23c125b09b83f965797bd28777bf728878749929c650c1bdb777c7df3a",
+      "quality": "temiz",
+      "kind": "müstahsil",
+      "pages": 1
+    },
+    {
+      "file": "d10.pdf",
+      "sha256": "7157bbf5a5ac5a0d6319a27a25f8e14d83d8e07427cc5ece779e1a5aec0c2626",
+      "quality": null,
+      "kind": "dekont",
+      "pages": 1
+    },
+    {
+      "file": "d11.pdf",
+      "sha256": "fa456a77b6deff4bf38b784ffe414819df685a7cf77eec7c4c0f728ab7a0ccff",
+      "quality": "tarama",
+      "kind": "servis formu",
+      "pages": 1
+    },
+    {
+      "file": "d12.jpg",
+      "sha256": "dc4411cd5842812bc0fa9c2fb866f8d992d2d33a0ed14863c4ee8a713640cf79",
+      "quality": "foto",
+      "kind": "kira sözleşmesi",
+      "pages": 1,
+      "turned": 270
+    },
+    {
+      "file": "d13.pdf",
+      "sha256": "b7b6790c9a215999582a63c67024dba623b0baf17603ba941633b6331873e3cc",
+      "quality": null,
+      "kind": "tahakkuk",
+      "pages": 1
+    },
+    {
+      "file": "d14.png",
+      "sha256": "67df0a24995b3c16f851dfa24a44de441fa2fb1c293d4a21e3ae3b80a6ba0d93",
+      "quality": "temiz",
+      "kind": "garanti belgesi",
+      "pages": 1
+    },
+    {
+      "file": "d15.pdf",
+      "sha256": "67c08f4cfafc3ef4350a1f3c7263ccd47baab25a2e177721512a9ca81827b979",
+      "quality": null,
+      "kind": "kargo",
+      "pages": 1
+    },
+    {
+      "file": "d16.pdf",
+      "sha256": "2b0ad795f43288899d98c2401a80f0a533e33e92ff1323b8673a052b6f8b6d81",
+      "quality": "tarama",
+      "kind": "credit note",
+      "pages": 1
+    },
+    {
+      "file": "d17.jpg",
+      "sha256": "e2378ffc8a3e4ba4b82b27900f8da3f77af938e0d377caca3382a8f5678175f6",
+      "quality": "foto",
+      "kind": "delivery note",
+      "pages": 1
+    },
+    {
+      "file": "d18.pdf",
+      "sha256": "986a05486ec3cfc93c47fd79dc630ec02c31c057f9da20f2fe776bf95bef3970",
+      "quality": null,
+      "kind": "purchase order",
+      "pages": 1
+    },
+    {
+      "file": "d19.png",
+      "sha256": "6e58d2544a8def3cc97685893aad07da86d984db8093ee19bb94edb67d4531cd",
+      "quality": "temiz",
+      "kind": "statement",
+      "pages": 1
+    },
+    {
+      "file": "d20.pdf",
+      "sha256": "b98e2097636379721f37d7d8b713f501efd79a551d0be9dba3b79b0a58494d47",
+      "quality": null,
+      "kind": "irsaliye",
+      "pages": 1
+    },
+    {
+      "file": "d21.pdf",
+      "sha256": "13d6a01874e8e7aebc5bc5639e734563727cbd635ee3a03b355314718e02ad59",
+      "quality": "tarama",
+      "kind": "mal kabul",
+      "pages": 1
+    },
+    {
+      "file": "d22.jpg",
+      "sha256": "889b2676aef89e8fc713ef4863d0ab98eb742878e9a32959b13006e096524219",
+      "quality": "foto",
+      "kind": "sipariş",
+      "pages": 1,
+      "turned": 90
+    },
+    {
+      "file": "d23.pdf",
+      "sha256": "ad77df9052984411b3ed4e654726848341501cb711c117c8b9acdb5ae0962b16",
+      "quality": null,
+      "kind": "teklif",
+      "pages": 1
+    },
+    {
+      "file": "d24.png",
+      "sha256": "af7c5b8360d8a7d9538d494102e8c89364a36e90325f50d7fec5665a9aeeda38",
+      "quality": "temiz",
+      "kind": "proforma",
+      "pages": 1
+    },
+    {
+      "file": "d25.pdf",
+      "sha256": "29067705eb6e7ef2e9b207bcc0c720080a9aedf6442cd74b6ee68c2325717a5d",
+      "quality": null,
+      "kind": "ekstre",
+      "pages": 1
+    },
+    {
+      "file": "d26.pdf",
+      "sha256": "16e1564ace5205e24ba1a32c5c2aca36081c9bfe5ddc7169ebde017c97e45d90",
+      "quality": "tarama",
+      "kind": "fatura raporu",
+      "pages": 1
+    },
+    {
+      "file": "d27.jpg",
+      "sha256": "2f3f12b0a31383d5f352f6ead6d7a2577e555f827d333199dff357ca4b6a16a7",
+      "quality": "foto",
+      "kind": "yazı",
+      "pages": 1
+    },
+    {
+      "file": "d28.pdf",
+      "sha256": "99fec85105c6f02e675e6f411369547e259a336f44701bb786823d7f22c42310",
+      "quality": null,
+      "kind": "satış fişi",
+      "pages": 1
+    },
+    {
+      "file": "d29.png",
+      "sha256": "6fb2ce826a66a5222ce707c913d5b4282e9fca0f8bbbde92ebe0e19e98c0201f",
+      "quality": "temiz",
+      "kind": "müstahsil",
+      "pages": 1
+    },
+    {
+      "file": "d30.pdf",
+      "sha256": "ca678e18c0c94e96dfb2b917e35b1d7d176c10282d769e33d01465731ac91be3",
+      "quality": null,
+      "kind": "dekont",
+      "pages": 1
+    },
+    {
+      "file": "d31.pdf",
+      "sha256": "01be6cf6fa95242f3fb520a5e769e7bf5a3ccde6957ad5f4240dc90eb182ad40",
+      "quality": "tarama",
+      "kind": "servis formu",
+      "pages": 1
+    },
+    {
+      "file": "d32.jpg",
+      "sha256": "0ad88d12b01d96885ab6549ac7f9dcae3409ed23f46a500dd99a3e2d2a81aad1",
+      "quality": "foto",
+      "kind": "kira sözleşmesi",
+      "pages": 1,
+      "turned": 270
+    },
+    {
+      "file": "d33.pdf",
+      "sha256": "3fa18dc49f3edeccb44f36f4a3d764e2ea2fded26ef155df932b42c2cffba194",
+      "quality": null,
+      "kind": "tahakkuk",
+      "pages": 1
+    },
+    {
+      "file": "d34.png",
+      "sha256": "b2d1c890692746adcd9aeae5552dc9c55911c171226d154e86bb4561ac1d8491",
+      "quality": "temiz",
+      "kind": "garanti belgesi",
+      "pages": 1
+    },
+    {
+      "file": "d35.pdf",
+      "sha256": "30d1cde3a69ac87bb6f57455e5f218b096747a26807b4c5b879f5a4cfccf027c",
+      "quality": null,
+      "kind": "kargo",
+      "pages": 1
+    },
+    {
+      "file": "d36.pdf",
+      "sha256": "a872281238e5aedaf3e797419da4c81bae3ecc87dddbe2df7be131202479186f",
+      "quality": "tarama",
+      "kind": "credit note",
+      "pages": 1
+    },
+    {
+      "file": "d37.jpg",
+      "sha256": "42b7adfe790691f5a06173dc19db5af5ecf70e3c04ceb6df0149e4fcc2adc79e",
+      "quality": "foto",
+      "kind": "delivery note",
+      "pages": 1
+    },
+    {
+      "file": "d38.pdf",
+      "sha256": "b42502614a0ac39daf6b5e7f1a10c2aa32984e68b3ff38be7f4f72aeaec92494",
+      "quality": null,
+      "kind": "purchase order",
+      "pages": 1
+    },
+    {
+      "file": "d39.png",
+      "sha256": "eae3ce617286f19a09be8a17cccd894cfba9dcffc79ab363b9c6b1024fadffa9",
+      "quality": "temiz",
+      "kind": "statement",
+      "pages": 1
+    },
+    {
+      "file": "f00.pdf",
+      "sha256": "ca932fa07c9537ce76574f6a51a22f6f619eae694d308c3aeba00003c9b30487",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f01.pdf",
+      "sha256": "bd70602c7613620c5887065ce9a2d622dd6be022702307672155777631ff276e",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f02.jpg",
+      "sha256": "ffbc83a6a3e8aabf49d868581e177223b5333d8ded4499bfc4bcb320bb0e1103",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1,
+      "turned": 90
+    },
+    {
+      "file": "f03.pdf",
+      "sha256": "54dc010cfed4dfaf4ef5b54fdc93e31fd447e76152c1c0a6804bfeef9e26e04b",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f04.png",
+      "sha256": "c949b3593fb53d62a4b83dc7b954abb1a8abd0830fd3ab948c1ec5fd498dfde0",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f05.pdf",
+      "sha256": "42f3b49c163bd133badaeddb43805acb845c858f4bf14ca59d430280475b40cf",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f06.pdf",
+      "sha256": "3cca465be960cbdf9f3a1354e44df31387cac9740c2ce4a80985fe230b17f3ae",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f07.jpg",
+      "sha256": "032cf8d2aade23e4806b45b8757c53caeceb007fd94de92dad10955e19c5c056",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f08.pdf",
+      "sha256": "ffb2f53f6147fded486fdc321125a8ad52286038bc4e329491df39c5bb5cd239",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f09.png",
+      "sha256": "a238d52d173bdcf6dc9bda99ce8020a385a77b8b2b2b34c4dcc06791b3895516",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f10.pdf",
+      "sha256": "27fd6ce47a013a99f0de604076062e1439ed2716406aa33a0d2360f7c34d2bb6",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f11.pdf",
+      "sha256": "8995a528f92fd4b1b5721c6aa0390f9a0679382a3ff138cf6e990dca26ad16df",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f12.jpg",
+      "sha256": "c4e56dc2f9a7e8a067a5759dec317e7cc378047ce8bb71001e0372389a8e8367",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1,
+      "turned": 270
+    },
+    {
+      "file": "f13.pdf",
+      "sha256": "cd3957a956740176d9457d81d4f42e28856764d6516a5213a542b3bd05b9e766",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f14.png",
+      "sha256": "11f47a2a021ff1478be29ff6a21220bc393570cea5b7b25e7ceba0eff05d8221",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f15.pdf",
+      "sha256": "0d96306023faaf110f4ced137297d1ba304b20357c505b76462aa06adca4f43c",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f16.pdf",
+      "sha256": "10f87923eb88cbb24f5515bf7ff2bc00f497ed19152754a5ffe4c46ed1994ef9",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f17.jpg",
+      "sha256": "4a3ea8c54539f48ac8fde919881798e028b8dd6368192863652098602d4ec3e9",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f18.pdf",
+      "sha256": "99ca726d61fab634ae26ec078290a4fa19f8e78aed8b431ee4036f07ccc47706",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f19.png",
+      "sha256": "25cdf078fc0ee1d8a385b3ace919e0bb1abd0818e4f79daa1bfbc7bcd98bc91d",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f20.pdf",
+      "sha256": "73403d70b4980660fa1ec37b227f5cff664162ce59e93c99ac4cc25700ffe08e",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f21.pdf",
+      "sha256": "6a839679c665ebfd5316c0d406c8483a76326bc138e8b39904aaf83c5ddccb13",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f22.jpg",
+      "sha256": "fcb496b8c07097b7eabf48bbf578f4ee7777ea698a7c5cf1466a878d6944b7a4",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1,
+      "turned": 90
+    },
+    {
+      "file": "f23.pdf",
+      "sha256": "e24893cf8b738d0bea2cefeed8777f02028d01ae0029003da86e3cb546b8bb14",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f24.png",
+      "sha256": "ea061cff53b4c48de2dacbd6f027eed1e192edcaefcd9cce4786c0d725a3a050",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f25.pdf",
+      "sha256": "9d69643dd13806fc8a4232f6248c5163112cb318260a2a91150d5a93bc59ea70",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f26.pdf",
+      "sha256": "6be3db662d30cac8dcab48670abe3ee316e4d02951d8ac86019e93e36aaf28ce",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f27.jpg",
+      "sha256": "892d719500c9730ce9a97974b7979b1f4fefc05460dedcc200322657776126c1",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f28.pdf",
+      "sha256": "d6ce1302f6f96af560a89921dfceb2cc0c2e8d2ba687793e0c7ccd4f760d3f51",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f29.png",
+      "sha256": "9d1d5566c10603a30f1d9cccdb0fc6c8cd91a239f868fd1e09b71c94896de255",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f30.pdf",
+      "sha256": "213c9c1871ead8b724c4132e8516d7a5458f4d40e678e1cd905ef2452c516323",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f31.pdf",
+      "sha256": "88f308b2a214fdd3da8821059e6ca0f473f16d28beb290529ac43ccac1357ffa",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f32.jpg",
+      "sha256": "7342436442b2a4a2990a3470a649db77c668829692bdf58f0439a4f3a521f670",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1,
+      "turned": 270
+    },
+    {
+      "file": "f33.pdf",
+      "sha256": "393ba44bd9d5bc87c9b463fd201729165d8fa2e8d516bd852769456e2e91d857",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f34.png",
+      "sha256": "9534989ea48a8cb85a3e31544a0136289c9a8b6c64d6b9de3881825279944fe8",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f35.pdf",
+      "sha256": "51d2d8407f7d1b9baf18518ee87dc9a3aa54838082d580a2918f16f895b2b838",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f36.pdf",
+      "sha256": "46e44111c28d385e9c2213d557a011b41488b8cce46b1778a4d588167c5a2559",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f37.jpg",
+      "sha256": "4b70e32a9e847697895c00d99aa26546648f13ff7df268585cf5957f8f793b37",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f38.pdf",
+      "sha256": "c51c90ed1ef97fa9c85492c69a9d5884772ba2a527ac4c057f8d2f7617edc7c0",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f39.png",
+      "sha256": "dc2da990d674a89241dda9fb57f956b531cd598c6dbdb1befd964bbe430b2c36",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f40.pdf",
+      "sha256": "2aa2bd9e7fa800c258a26ba8ce60f8c8b11b16b5b31a6b28605e57551cf93c2d",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f41.pdf",
+      "sha256": "1ec52238884626a4126c1ee9998eb4eec4147edb9523f3589b3b154e892e64dd",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f42.jpg",
+      "sha256": "aa155fa231376429f24e1f417352c5415e62f75b98768ee97b1cac5685277131",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1,
+      "turned": 90
+    },
+    {
+      "file": "f43.pdf",
+      "sha256": "4441c3b4ed22e35daabe052a9d233ce4391d6ca6e8e8cfa7fc33fb84e2f93051",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f44.png",
+      "sha256": "cf04d6a5d96db97137243999cf783fc6dafafc2f46efb8f7d9826907d8f11976",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f45.pdf",
+      "sha256": "69e89e0cd1ab9800eeef084e5993d8f37c0fcbb29b7df30e811009272355f45e",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f46.pdf",
+      "sha256": "ac5927beb15622bdac3a1cc1adccc6ec1d03661804faa52fc142d0f1288cadc5",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f47.jpg",
+      "sha256": "cba06343053cef37e2b66b0f252f380eca170eb7580e54819c9803da6e65f112",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f48.pdf",
+      "sha256": "58ba63bf839bb064ac525ae5ca5cec8941182a07cc0a763ee08a25ffb3bb9d30",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f49.png",
+      "sha256": "8c34743ac643502fd19a210f53a476d6a3191db601608b5170e577acb3570c7e",
+      "quality": "temiz",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f50.pdf",
+      "sha256": "31b8c35bb6e4f3211c68baa37198761bab7f4986ec2927cd0ca0609cb3305767",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f51.pdf",
+      "sha256": "7546471a5d32102b5198be841602d8e356b62b90655704b9c5d532397804d54f",
+      "quality": "tarama",
+      "kind": "fatura",
+      "pages": 1
+    },
+    {
+      "file": "f52.jpg",
+      "sha256": "12d25e28013293dda869603825185b6be739fc0bb058f071d5ec091d4cde93bf",
+      "quality": "foto",
+      "kind": "fatura",
+      "pages": 1,
+      "turned": 270
+    },
+    {
+      "file": "f53.pdf",
+      "sha256": "b022202b905d3a8d3ddcaae180e8450cbdba27a6176ebeeb0d63cde437186f16",
+      "quality": null,
+      "kind": "fatura",
+      "pages": 1
+    }
+  ]
+}

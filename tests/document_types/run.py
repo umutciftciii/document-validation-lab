@@ -19,9 +19,10 @@ from tempfile import TemporaryFile
 from typing import Any
 
 from docflow_contracts.layers import SourceFile
+from docflow_contracts.types import DocumentText
 from docflow_worker.layers.classification.local import (
     LocalClassifier,
-    agreed,
+    decided,
     judged,
     page_text,
 )
@@ -40,7 +41,9 @@ METHODS: dict[str, Callable[[Answer], str | None]] = {
     "Sözcük geçiyor mu": lambda answer: answer["word"],
     "Başlık": lambda answer: answer["title"],
     "Model": lambda answer: answer["model"],
-    "Başlık ve model": lambda answer: agreed(answer["title"], answer["model"]),
+    "Başlık ve model": lambda answer: decided(
+        DocumentText.model_validate(answer["text"]), answer["said"]
+    ),
 }
 
 
@@ -70,7 +73,7 @@ def answer(options: argparse.Namespace) -> None:
                 "word": MockClassifier().classify(text).document_type,
                 "title": title_type(text),
                 "said": (said := classifier.ask(page_text(text))),
-                "model": judged(said, page_text(text)),
+                "model": judged(said),
                 "seconds": round(time.perf_counter() - started, 1),
             }
             path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")

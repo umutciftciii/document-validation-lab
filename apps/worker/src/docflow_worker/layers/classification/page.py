@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -16,6 +17,12 @@ class Piece:
 
     text: str
     height: float
+
+
+def plain(text: str) -> str:
+    """Harf büyüklüğü, Türkçe işaret ve OCR'ın ı/i karışıklığı farkı kalmaz."""
+    text = unicodedata.normalize("NFKD", text.casefold().replace("ı", "i"))
+    return "".join(c for c in text if not unicodedata.combining(c))
 
 
 def middle(word: Word) -> float:
