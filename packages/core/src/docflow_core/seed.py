@@ -28,6 +28,34 @@ def demo_id(*parts: str) -> UUID:
     return uuid5(NAMESPACE, "/".join(parts))
 
 
+def install_invoices(
+    connection: psycopg.Connection[Any],
+    tenant_id: UUID,
+    definition: dict[str, Any],
+    schema_id: UUID,
+    flow_id: UUID,
+) -> None:
+    """Fatura şeması ve onu kullanan Flow; yeni çalışma alanı bunlarla başlar."""
+    connection.execute(
+        "INSERT INTO document_schema"
+        " (id, tenant_id, name, version, document_type, definition, published_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, now()) ON CONFLICT DO NOTHING",
+        [
+            schema_id,
+            tenant_id,
+            definition["name"],
+            definition["version"],
+            definition["document_type"],
+            Jsonb(definition),
+        ],
+    )
+    connection.execute(
+        "INSERT INTO flow (id, tenant_id, name, active_schema_version_id)"
+        " VALUES (%s, %s, 'Alış faturaları', %s) ON CONFLICT DO NOTHING",
+        [flow_id, tenant_id, schema_id],
+    )
+
+
 def seed(connection: psycopg.Connection[Any], definition: dict[str, Any], password: str) -> None:
     password_hash = hash_password(password)
     for name in TENANTS:
@@ -56,24 +84,12 @@ def seed(connection: psycopg.Connection[Any], definition: dict[str, Any], passwo
                     "INSERT INTO membership VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
                     [tenant_id, user_id, role],
                 )
-            schema_id = demo_id(name, "schema", definition["name"], str(definition["version"]))
-            connection.execute(
-                "INSERT INTO document_schema"
-                " (id, tenant_id, name, version, document_type, definition, published_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, now()) ON CONFLICT DO NOTHING",
-                [
-                    schema_id,
-                    tenant_id,
-                    definition["name"],
-                    definition["version"],
-                    definition["document_type"],
-                    Jsonb(definition),
-                ],
-            )
-            connection.execute(
-                "INSERT INTO flow (id, tenant_id, name, active_schema_version_id)"
-                " VALUES (%s, %s, 'Alış faturaları', %s) ON CONFLICT DO NOTHING",
-                [demo_id(name, "flow"), tenant_id, schema_id],
+            install_invoices(
+                connection,
+                tenant_id,
+                definition,
+                demo_id(name, "schema", definition["name"], str(definition["version"])),
+                demo_id(name, "flow"),
             )
 
 

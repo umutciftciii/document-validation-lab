@@ -16,6 +16,7 @@ from docflow_contracts.types import (
     Extraction,
     FieldDefinition,
     FieldValue,
+    ReasonCode,
     TableDefinition,
 )
 
@@ -35,9 +36,10 @@ class Grounded:
     fields: Row
     tables: dict[str, list[Row]]
     lines: dict[str, list[int]] = field(default_factory=dict)
+    reasons: list[ReasonCode] = field(default_factory=list)
 
     def extraction(self) -> Extraction:
-        return Extraction(fields=self.fields, tables=self.tables)
+        return Extraction(fields=self.fields, tables=self.tables, reasons=self.reasons)
 
 
 def empty(answer: object) -> bool:

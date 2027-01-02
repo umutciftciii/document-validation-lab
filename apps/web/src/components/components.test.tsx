@@ -9,12 +9,15 @@ import { tr } from "@/messages/tr";
 
 import example from "../../../../packages/contracts/examples/result.needs-review.json";
 import nothing from "../../../../packages/contracts/examples/result.nothing-extracted.json";
+import { Account } from "./account";
 import { DocumentList, merge } from "./document-list";
 import { DocumentView } from "./document-view";
 import { FlowSettings } from "./flow-settings";
 import { LoginForm } from "./login-form";
+import { Members } from "./members";
 import { SessionProvider } from "./session";
 import { SettingsForm } from "./settings-form";
+import { TokenForm } from "./token-form";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -607,4 +610,135 @@ test("yönetici olmayan Flow'ları yalnızca görür", async () => {
   showFlows("reviewer");
   expect(await screen.findByRole("row", { name: /Faturalar/ })).toBeTruthy();
   expect(screen.queryAllByRole("button", { name: /Flow|Düzenle|Arşivle/ })).toHaveLength(0);
+});
+
+// --- Üyeler, hesap ve tek kullanımlık bağlantılar ---
+
+const people = (["owner", "reviewer"] as const).map((role, index) => ({
+  id: index === 0 ? "u" : "u2",
+  email: index === 0 ? "a@demo.example" : "b@demo.example",
+  role,
+  created_at: "2027-01-01T00:00:00Z",
+}));
+const pending = {
+  id: "i1",
+  email: "c@demo.example",
+  role: "viewer",
+  created_at: "2027-01-01T00:00:00Z",
+  expires_at: "2027-01-04T00:00:00Z",
+};
+
+function showMembers(role: Session["role"] = "owner") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/members"] = () => json({ items: people, next_cursor: null });
+  routes["GET /v1/invitations"] = () => json({ items: [pending], next_cursor: null });
+  render(
+    <SessionProvider>
+      <Members />
+    </SessionProvider>,
+  );
+}
+
+test("davet bağlantısı belirteci adresin # sonrasında taşır", async () => {
+  showMembers();
+  await userEvent.type(await screen.findByLabelText(tr.members.email), "yeni@demo.example");
+  await userEvent.selectOptions(screen.getByLabelText(tr.members.role), "admin");
+  routes["POST /v1/invitations"] = () => error(409, "INVALID_STATE");
+  await press(tr.members.createLink);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.members.notInvited);
+  routes["POST /v1/invitations"] = () =>
+    json({ invitation: { ...pending, email: "yeni@demo.example" }, token: "gizli" }, 201);
+  await press(tr.members.createLink);
+  const link = await screen.findByLabelText<HTMLInputElement>(
+    tr.members.invitationLink("yeni@demo.example"),
+  );
+  expect(link.value).toBe(`${window.location.origin}/davet#gizli`);
+  expect(body("POST /v1/invitations")).toEqual({ email: "yeni@demo.example", role: "admin" });
+});
+
+test("üye ancak onaydan sonra çıkarılır; kişi kendi satırında işlem görmez", async () => {
+  showMembers();
+  expect(await screen.findByRole("row", { name: /a@demo.example.*Siz/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: tr.members.removeOf("a@demo.example") })).toBeNull();
+  await press(tr.members.removeOf("b@demo.example"));
+  expect(screen.getByText(/API anahtarları çalışmaya devam eder/)).toBeTruthy();
+  expect(calls.some(({ key }) => key.startsWith("DELETE"))).toBe(false);
+  routes["DELETE /v1/members/u2"] = () => new Response(null, { status: 204 });
+  await press(tr.members.removeConfirm);
+  expect(await screen.findByText(tr.members.removed("b@demo.example"))).toBeTruthy();
+});
+
+test("rol kaydedilene kadar değişmez; paylaşılan hesabın parolası sıfırlanamaz", async () => {
+  showMembers();
+  const role = await screen.findByLabelText(tr.members.roleOf("b@demo.example"));
+  await userEvent.selectOptions(role, "developer");
+  expect(calls.some(({ key }) => key.startsWith("PATCH"))).toBe(false);
+  routes["PATCH /v1/members/u2"] = () => json({ ...people[1], role: "developer" });
+  await press(tr.members.saveRoleOf("b@demo.example"));
+  expect(await screen.findByText(tr.members.roleSaved("b@demo.example"))).toBeTruthy();
+  expect(body("PATCH /v1/members/u2")).toEqual({ role: "developer" });
+  routes["POST /v1/members/u2/password-reset"] = () => error(409, "INVALID_STATE");
+  await press(tr.members.resetOf("b@demo.example"));
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.members.shared);
+});
+
+test("yönetici sahibe dokunamaz ve sahip rolü veremez", async () => {
+  showMembers("admin");
+  const roles = await screen.findByLabelText<HTMLSelectElement>(tr.members.role);
+  expect([...roles.options].map(({ value }) => value)).not.toContain("owner");
+  expect(screen.queryByLabelText(tr.members.roleOf("a@demo.example"))).toBeNull();
+});
+
+test("yönetici olmayana üyeler sorulmaz", async () => {
+  showMembers("viewer");
+  expect(await screen.findByText(tr.members.readOnly)).toBeTruthy();
+  expect(calls.some(({ key }) => key === "GET /v1/members")).toBe(false);
+  expect(screen.queryByRole("link", { name: tr.members.title })).toBeNull();
+});
+
+test("parola değişince sonraki istek yeni CSRF belirtecini taşır", async () => {
+  render(
+    <SessionProvider>
+      <Account />
+    </SessionProvider>,
+  );
+  await userEvent.type(await screen.findByLabelText(tr.account.current), "eski-parolam");
+  await userEvent.type(screen.getByLabelText(tr.account.next), "yepyeni-parolam");
+  routes["POST /v1/auth/password"] = () => error(403, "FORBIDDEN");
+  await press(tr.account.change);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.account.wrong);
+  routes["POST /v1/auth/password"] = () => json({ ...session, csrf_token: "yeni" });
+  await press(tr.account.change);
+  expect(await screen.findByText(tr.account.changed)).toBeTruthy();
+  const goTo = vi.spyOn(navigation, "goTo").mockImplementation(() => undefined);
+  routes["POST /v1/auth/logout-all"] = () => new Response(null, { status: 204 });
+  await press(tr.account.closeAll);
+  await waitFor(() => expect(goTo).toHaveBeenCalledWith("/giris"));
+  expect(new Headers(calls.at(-1)?.init?.headers).get("X-CSRF-Token")).toBe("yeni");
+});
+
+test("belirteç adresten silinir ve gövdede gönderilir", async () => {
+  window.history.replaceState(null, "", "/davet#gizli");
+  routes["POST /v1/auth/invitation"] = () =>
+    json({ email: "c@demo.example", role: "viewer", tenant_name: "Demo A" });
+  render(<TokenForm kind="invitation" />);
+  await userEvent.type(await screen.findByLabelText(tr.login.password), "uzun-bir-parola");
+  expect(window.location.hash).toBe("");
+  routes["POST /v1/auth/invitation/accept"] = () => error(401, "UNAUTHENTICATED");
+  await press(tr.link.accept);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.link.wrong);
+  routes["POST /v1/auth/invitation/accept"] = () => new Response(null, { status: 204 });
+  await press(tr.link.accept);
+  expect(await screen.findByText(tr.link.joined)).toBeTruthy();
+  expect(body("POST /v1/auth/invitation/accept")).toEqual({
+    token: "gizli",
+    password: "uzun-bir-parola",
+  });
+});
+
+test("geçersiz veya belirteçsiz bağlantı açıklanır", async () => {
+  window.history.replaceState(null, "", "/parola");
+  render(<TokenForm kind="reset" />);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.link.unusable);
+  expect(calls).toEqual([]);
 });

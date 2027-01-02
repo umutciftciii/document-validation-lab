@@ -12,6 +12,13 @@ import { Notice } from "./notice";
 
 const SessionContext = createContext<Session | null>(null);
 
+const ReplaceContext = createContext<(session: Session) => void>(() => undefined);
+
+/** Parola değişince API yeni oturum açar; sonraki istekler onun CSRF belirtecini taşımalıdır. */
+export function useReplaceSession(): (session: Session) => void {
+  return useContext(ReplaceContext);
+}
+
 export function useSession(): Session {
   const session = useContext(SessionContext);
   if (session === null) throw new Error("oturum yok");
@@ -55,8 +62,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
   return (
     <SessionContext.Provider value={session}>
-      <Header session={session} />
-      {children}
+      <ReplaceContext.Provider value={setSession}>
+        <Header session={session} />
+        {children}
+      </ReplaceContext.Provider>
     </SessionContext.Provider>
   );
 }
@@ -82,6 +91,10 @@ function Header({ session }: { session: Session }) {
       <span className="user">
         {session.user.email} · {tr.role[session.role]}
       </span>
+      <Link href="/hesap">{tr.account.title}</Link>
+      {(session.role === "owner" || session.role === "admin") && (
+        <Link href="/uyeler">{tr.members.title}</Link>
+      )}
       <Link href="/ayarlar">{tr.settings.title}</Link>
       {failure !== null && <span role="alert">{failure}</span>}
       <button type="button" className="quiet" onClick={signOut}>

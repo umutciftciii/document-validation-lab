@@ -108,7 +108,7 @@ def answer(options: argparse.Namespace) -> None:
                 text = ocr.read(source)
             result |= {"text": text.model_dump(), "ocr_seconds": time.perf_counter() - started}
             result["document_type"] = classifier.classify(text).document_type
-            extraction = extractor.extract(text, schema)
+            extraction = extractor.extract(text, schema, own_ids(document))
         except LayerUnavailable:
             raise  # model servisi kapalıysa ölçüm durur; bu belgenin sonucu değildir
         except Exception as error:  # üründe de beklenmeyen hata işi düşürür
@@ -148,13 +148,16 @@ def evaluate(name: str, folder: Path, output: Path) -> dict[str, dict[str, Any]]
     return results
 
 
+def own_ids(document: ExamDocument) -> list[str]:
+    return [document.own_tax_id] if document.own_tax_id else []
+
+
 def warnings(
     document: ExamDocument, text: DocumentText | None, found: Extraction, schema: DocumentSchema
 ) -> list[str]:
     """Ürünün doğrulama kurallarının, inceleyen kişiye göstereceği nedenler."""
     codes = [code.text for page in text.pages for code in page.codes] if text else []
-    own = [document.own_tax_id] if document.own_tax_id else []
-    result = BasicValidator().validate(found, schema, own, codes)
+    result = BasicValidator().validate(found, schema, own_ids(document), codes)
     return [reason for reason in result.reasons if reason != "REVIEW_REQUIRED_BY_POLICY"]
 
 
