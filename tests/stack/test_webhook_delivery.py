@@ -17,17 +17,20 @@ import pytest
 from docflow_core.queue import WEBHOOK_ACTOR, WEBHOOK_QUEUE, make_broker, send
 from docflow_core.seed import demo_id
 from jsonschema import Draft202012Validator, FormatChecker
+from playwright.sync_api import Page, expect
 
 from tests.certificates import write_certificate
 
 from .client import SPEC, A, Client, readable_pdf
 from .conftest import PROJECT, ROOT, Stack, eventually
+from .test_e2e import browser, page
 from .test_processing import Admin, finished, upload
 from .test_reviews import review
 from .test_webhooks import clean, create, deliveries
 
 pytestmark = pytest.mark.stack
-__all__ = ["clean"]  # her testten önce ve sonra hedefleri siler
+# `clean` her testten önce ve sonra hedefleri siler; öbürleri oturum açmış tarayıcıdır.
+__all__ = ["browser", "clean", "page"]
 
 OK = "https://alici.test:8443/200"
 
@@ -95,6 +98,35 @@ def test_signed_request_reaches_the_receiver(client: Client, stack: Stack) -> No
         assert body["result_url"] == f"http://localhost:8000/v1/documents/{document}/result"
         path = body["result_url"].removeprefix("http://localhost:8000")
         assert client.call("GET", path, key).json()["status"] == "approved"
+
+
+def test_target_is_managed_in_the_browser(client: Client, page: Page) -> None:
+    missing = "https://alici.test:8443/404"
+    page.get_by_role("link", name="Webhook'lar").click()
+    for url in (OK, missing):
+        page.get_by_label("Adres", exact=True).fill(url)
+        page.get_by_role("button", name="Hedef ekle").click()
+        secret = page.get_by_label(f"İmza anahtarı: {url}").input_value()
+        assert secret.startswith("whsec_")
+    document = upload(client, readable_pdf())
+    finished(client, document)
+    for target in client.call("GET", "/v1/webhooks", client.session(A)).json()["items"]:
+        settled(client, target["id"])
+    page.reload()
+    assert secret not in page.content()
+    for url, outcome, status in ((OK, "Ulaştı", 200), (missing, "Ulaşmadı, vazgeçildi", 404)):
+        page.get_by_role("button", name=f"Teslimatlar: {url}").click()
+        panel = page.get_by_role("region", name=f"Teslimatlar: {url}")
+        expect(panel).to_contain_text(outcome)
+        expect(panel).to_contain_text(f"Sunucunuzun yanıtı: {status}")
+    page.get_by_role("button", name=f"Kaldır: {missing}").click()
+    page.get_by_role("button", name="Hedefi kaldır").click()
+    expect(page.get_by_text(f"Kaldırıldı: {missing}")).to_be_visible()
+    expect(page.get_by_role("button", name=f"Teslimatlar: {missing}")).to_have_count(0)
+    panel = page.get_by_role("button", name=f"Teslimatlar: {OK}")
+    panel.click()
+    page.get_by_role("link", name="İnceleme bekliyor").click()
+    page.wait_for_url(f"**/belgeler/{document}")
 
 
 def test_failing_receiver_is_retried_then_given_up(

@@ -10,7 +10,7 @@ from tests.exam.documents import ROOT
 
 from .contents import DEVELOPMENT, EXAM
 from .documents import ANSWERS, INVOICE, answers, typed
-from .run import METHODS, summary
+from .run import METHODS, Answer, summary
 
 
 def test_sets_are_complete() -> None:
@@ -33,16 +33,13 @@ def test_files_are_the_frozen_ones(name: str) -> None:
 
 
 def test_undecided_is_not_counted_as_right() -> None:
-    def item(kind: str, title: str | None, model: str | None) -> dict[str, str | None]:
-        return {"kind": kind, "title": title, "model": model}
-
-    found = [
-        item(INVOICE, "invoice", "invoice"),
-        item(INVOICE, "invoice", "other"),
-        item("teklif", "other", "other"),
-        item("teklif", None, "invoice"),
+    found: list[Answer] = [
+        {"kind": INVOICE, "title": "invoice"},
+        {"kind": INVOICE, "title": None},
+        {"kind": "teklif", "title": "other"},
+        {"kind": "teklif", "title": "invoice"},
     ]
-    result = summary(found, METHODS["Başlık ve model"])
+    result = summary(found, METHODS["Başlık"])
     assert result["counts"] == {
         ("invoice", "invoice"): 1,
         ("invoice", None): 1,

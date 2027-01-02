@@ -15,13 +15,19 @@ from docflow_api.pagination import Item, Page, PageRequest, page_sql
 
 router = APIRouter(prefix="/v1/api-keys")
 Manager = Annotated[Principal, Depends(Access(None, MANAGERS))]
-COLUMNS = "id, name, prefix, scopes, created_at, expires_at, revoked_at, last_used_at"
+# RLS yalnızca üyelerin hesabını gösterir: çıkarılan üyenin e-postası boş kalır.
+KEYS = (
+    "SELECT * FROM (SELECT k.id, k.name, k.prefix, k.scopes, u.email AS created_by, k.created_at,"
+    " k.expires_at, k.revoked_at, k.last_used_at"
+    " FROM api_key k LEFT JOIN user_account u ON u.id = k.created_by) AS api_key"
+)
 
 
 class ApiKey(Item):
     name: str
     prefix: str
     scopes: list[ApiScope]
+    created_by: str | None
     expires_at: datetime | None
     revoked_at: datetime | None
     last_used_at: datetime | None
@@ -59,7 +65,7 @@ def list_api_keys(principal: Manager, request: Annotated[PageRequest, Depends()]
     with principal.transaction() as connection:
         rows = (
             connection.cursor(row_factory=class_row(ApiKey))
-            .execute(f"SELECT {COLUMNS} FROM api_key{page_sql()}", request.parameters)  # noqa: S608
+            .execute(f"{KEYS}{page_sql()}", request.parameters)
             .fetchall()
         )
     return request.page(rows)
@@ -70,22 +76,23 @@ def create_api_key(body: ApiKeyCreate, principal: Manager) -> ApiKeyCreated:
     prefix = f"dfk_{secrets.token_hex(6)}"
     secret = f"{prefix}.{secrets.token_urlsafe(32)}"
     with principal.transaction() as connection:
+        connection.execute(
+            "INSERT INTO api_key"
+            " (tenant_id, name, prefix, secret_hash, scopes, created_by, expires_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            [
+                principal.tenant_id,
+                body.name,
+                prefix,
+                digest(secret),
+                body.scopes,
+                principal.actor_id,
+                body.expires_at,
+            ],
+        )
         key = (
             connection.cursor(row_factory=class_row(ApiKey))
-            .execute(
-                "INSERT INTO api_key"  # noqa: S608
-                " (tenant_id, name, prefix, secret_hash, scopes, created_by, expires_at)"
-                f" VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {COLUMNS}",
-                [
-                    principal.tenant_id,
-                    body.name,
-                    prefix,
-                    digest(secret),
-                    body.scopes,
-                    principal.actor_id,
-                    body.expires_at,
-                ],
-            )
+            .execute(f"{KEYS} WHERE prefix = %s", [prefix])
             .fetchone()
         )
         assert key is not None  # noqa: S101

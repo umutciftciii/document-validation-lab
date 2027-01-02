@@ -12,7 +12,7 @@ from tests.exam.documents import FOREIGN_MANIFEST, MIME, ROOT, checked, turkish
 
 INVOICE = "fatura"
 ANSWERS = {"tur": "cevaplar.json", "tur-sinav": "cevaplar-sinav.json"}
-INVOICES = ("turkce", "turkce-2")  # tests/exam; hepsi fatura
+INVOICES = ("turkce", "turkce-2", "turkce-3", "turkce-4", "turkce-5")  # tests/exam; hepsi fatura
 FOREIGN = "yabanci"
 SETS = (*ANSWERS, *INVOICES, FOREIGN)
 # Birden çok faturanın tek dosyası ölçülmez: ürün bir dosyayı tek belge sayar.

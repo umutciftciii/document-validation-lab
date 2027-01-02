@@ -1,24 +1,26 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 
-import { ApiFailure, api, failureMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { Invitation, Member, Role } from "@/lib/contract";
 import { timestamp } from "@/lib/format";
 import { tr } from "@/messages/tr";
 
 import { Notice } from "./notice";
-import { handleSignedOut, useSession } from "./session";
+import { OneTimeValue, type OneTime } from "./one-time-value";
+import { useSession } from "./session";
+import { useManaged } from "./use-managed";
 
 interface Loaded {
   members: Member[];
   invitations: Invitation[];
 }
 
-interface OneTimeLink {
-  label: string;
-  url: string;
-}
+const load = async (signal: AbortSignal): Promise<Loaded> => {
+  const [members, invitations] = await Promise.all([api.members(signal), api.invitations(signal)]);
+  return { members, invitations };
+};
 
 const ROLES = Object.keys(tr.role) as Role[];
 
@@ -27,56 +29,11 @@ export function Members() {
   const manager = session.role === "owner" || session.role === "admin";
   /** Sahip rolünü yalnızca sahip verir. */
   const grantable = ROLES.filter((role) => role !== "owner" || session.role === "owner");
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [link, setLink] = useState<OneTimeLink | null>(null);
+  const { loaded, failure, message, secret, busy, act, retry } = useManaged(load, {
+    allowed: manager,
+    messages: { 404: tr.members.gone, 422: tr.members.invalid },
+  });
   const [removing, setRemoving] = useState<Member | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!manager) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    Promise.all([api.members(signal), api.invitations(signal)]).then(
-      ([members, invitations]) => setLoaded({ members, invitations }),
-      (error: unknown) => {
-        if (!signal.aborted && !handleSignedOut(error)) setFailure(failureMessage(error));
-      },
-    );
-    return () => controller.abort();
-  }, [manager, attempt]);
-
-  function reload() {
-    setAttempt((value) => value + 1);
-  }
-
-  /** `conflict`: 409 yanıtının bu işlemdeki anlamı. */
-  async function act(conflict: string, action: () => Promise<string | null>): Promise<boolean> {
-    setBusy(true);
-    setFailure(null);
-    setMessage(null);
-    setLink(null);
-    try {
-      setMessage(await action());
-      reload();
-      return true;
-    } catch (error) {
-      if (handleSignedOut(error)) return false;
-      const status = error instanceof ApiFailure ? error.status : 0;
-      if (status === 404) reload();
-      const known: Record<number, string> = {
-        404: tr.members.gone,
-        409: conflict,
-        422: tr.members.invalid,
-      };
-      setFailure(known[status] ?? failureMessage(error));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
 
   if (!manager) return <p>{tr.members.readOnly}</p>;
   const csrf = session.csrf_token;
@@ -84,22 +41,12 @@ export function Members() {
     <>
       <div className="feedback">
         {failure !== null && (
-          <Notice
-            kind="error"
-            onRetry={
-              loaded === null
-                ? () => {
-                    setFailure(null);
-                    reload();
-                  }
-                : undefined
-            }
-          >
+          <Notice kind="error" onRetry={retry}>
             {failure}
           </Notice>
         )}
         {message !== null && <Notice kind="info">{message}</Notice>}
-        {link !== null && <LinkBox key={link.url} {...link} />}
+        {secret !== null && <OneTimeValue key={secret.value} {...secret} />}
         {removing !== null && (
           <div className="confirm" role="group" aria-label={tr.members.removeOf(removing.email)}>
             <p>{tr.members.removeWarning(removing.email)}</p>
@@ -111,10 +58,10 @@ export function Members() {
               className="danger"
               disabled={busy}
               onClick={() =>
-                void act(tr.members.lastOwner, async () => {
+                void act(async () => {
                   await api.removeMember(removing.id, csrf);
                   return tr.members.removed(removing.email);
-                }).then(() => setRemoving(null))
+                }, tr.members.lastOwner).then(() => setRemoving(null))
               }
             >
               {tr.members.removeConfirm}
@@ -144,20 +91,19 @@ export function Members() {
                     roles={grantable}
                     busy={busy || removing !== null}
                     onRole={(role) =>
-                      void act(tr.members.lastOwner, async () => {
+                      void act(async () => {
                         await api.changeRole(member.id, role, csrf);
                         return tr.members.roleSaved(member.email);
-                      })
+                      }, tr.members.lastOwner)
                     }
                     onReset={() =>
-                      void act(tr.members.shared, async () => {
+                      void act(async () => {
                         const { token } = await api.createPasswordReset(member.id, csrf);
-                        setLink(oneTimeLink(tr.members.resetLink(member.email), "parola", token));
-                        return null;
-                      })
+                        return oneTimeLink(tr.members.resetLink(member.email), "parola", token);
+                      }, tr.members.shared)
                     }
                     onClose={() =>
-                      void act(failureMessage(null), async () => {
+                      void act(async () => {
                         await api.closeSessions(member.id, csrf);
                         return tr.members.closed(member.email);
                       })
@@ -175,13 +121,10 @@ export function Members() {
               roles={grantable}
               busy={busy}
               onInvite={(email, role) =>
-                act(tr.members.notInvited, async () => {
+                act(async () => {
                   const { invitation, token } = await api.invite({ email, role }, csrf);
-                  setLink(
-                    oneTimeLink(tr.members.invitationLink(invitation.email), "davet", token),
-                  );
-                  return null;
-                })
+                  return oneTimeLink(tr.members.invitationLink(invitation.email), "davet", token);
+                }, tr.members.notInvited)
               }
             />
           </section>
@@ -214,7 +157,7 @@ export function Members() {
                             aria-label={tr.members.revokeOf(email)}
                             disabled={busy}
                             onClick={() =>
-                              void act(failureMessage(null), async () => {
+                              void act(async () => {
                                 await api.revokeInvitation(id, csrf);
                                 return tr.members.revoked(email);
                               })
@@ -237,37 +180,8 @@ export function Members() {
 }
 
 /** Belirteç `#` sonrasında: sunucuya ve günlüklere gitmez. */
-function oneTimeLink(label: string, page: "davet" | "parola", token: string): OneTimeLink {
-  return { label, url: `${window.location.origin}/${page}#${token}` };
-}
-
-function LinkBox({ label, url }: OneTimeLink) {
-  const id = useId();
-  const input = useRef<HTMLInputElement>(null);
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    input.current?.select();
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      // Pano izni yoksa bağlantı seçili kalır; kişi kendisi kopyalar.
-    }
-  }
-
-  return (
-    <div className="link" role="status">
-      <label htmlFor={id}>{label}</label>
-      <p>{tr.members.linkHint}</p>
-      <span>
-        <input id={id} ref={input} value={url} readOnly onFocus={(event) => event.target.select()} />
-        <button type="button" onClick={() => void copy()}>
-          {copied ? tr.members.copied : tr.members.copy}
-        </button>
-      </span>
-    </div>
-  );
+function oneTimeLink(label: string, page: "davet" | "parola", token: string): OneTime {
+  return { label, hint: tr.members.linkHint, value: `${window.location.origin}/${page}#${token}` };
 }
 
 interface MemberRowProps {

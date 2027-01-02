@@ -5,7 +5,7 @@
 | Set | Belge | Rolü |
 |---|---|---|
 | `tur` | 39 belge: irsaliye, sipariş, teklif, proforma, ekstre, makbuz, dekont, sözleşme, mutabakat, yazı; 3'ü İngilizce tür | Geliştirme |
-| `turkce`, `turkce-2` | 80 fatura (`tests/exam`, açılmış setler) | Geliştirme |
+| `turkce` … `turkce-5` | 198 fatura (`tests/exam`, açılmış setler) | Geliştirme |
 | `tur-sinav` | 42 fatura olmayan belge (14 tür; yedisi geliştirmede yok, başlıkların tümü yeni) ve alışılmadık başlıklı 20 fatura | Yöntem dondurulduktan sonra 01.01.2027'de bir kez ölçüldü (docs/13); artık açık |
 | `yabanci` | 167 İngilizce fatura, 10 alacak dekontu, 2 hesap özeti; kaynağı ve lisansı `tests/exam/README.md` | Aynı gün bir kez ölçüldü; artık açık. Faturaları çıkarım için daha önce açılmıştı, tür için ilk ölçümdü |
 
