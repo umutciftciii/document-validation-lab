@@ -10,15 +10,15 @@ from uuid import UUID
 import dramatiq
 from docflow_core.logs import configure_logging
 from docflow_core.queue import WEBHOOK_ACTOR, WEBHOOK_QUEUE, make_broker
+from docflow_core.secret_box import SecretBox
 from docflow_core.settings import WebhookSettings
-from docflow_core.webhooks import SecretBox
 
 from docflow_worker import webhook_delivery
 from docflow_worker.heartbeat import Heartbeat
 
 settings = WebhookSettings()
 configure_logging("webhooks", settings.log_level)
-box = SecretBox(settings.webhook_key)
+box = SecretBox(settings.webhook_key, "DOCFLOW_WEBHOOK_KEY")
 broker = make_broker(settings, Heartbeat(settings, "webhooks"), queue=WEBHOOK_QUEUE)
 dramatiq.set_broker(broker)
 

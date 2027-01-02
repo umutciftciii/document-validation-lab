@@ -1216,3 +1216,30 @@ input[aria-invalid="true"] {
 .teach p {
   margin: 0;
 }
+.step {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.step h3 {
+  margin: 0;
+}
+.step > input {
+  width: 100%;
+}
+.qr {
+  width: min(220px, 100%);
+  border: 2px solid var(--edge);
+  border-radius: 14px;
+}
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px 16px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  list-style: none;
+  border-radius: 12px;
+  background: var(--wash);
+}

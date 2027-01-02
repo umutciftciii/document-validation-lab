@@ -19,8 +19,8 @@ from uuid import UUID
 
 import psycopg
 from docflow_core.db import tenant_transaction
+from docflow_core.secret_box import SecretBox
 from docflow_core.settings import WebhookSettings
-from docflow_core.webhooks import SecretBox
 from psycopg.rows import class_row
 
 from docflow_worker.webhook_http import Result, post

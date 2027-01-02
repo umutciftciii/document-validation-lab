@@ -34,6 +34,7 @@ export function Members() {
     messages: { 404: tr.members.gone, 422: tr.members.invalid },
   });
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [resetting, setResetting] = useState<Member | null>(null);
   const [revokeKeys, setRevokeKeys] = useState(true);
   const keysId = useId();
 
@@ -49,6 +50,31 @@ export function Members() {
         )}
         {message !== null && <Notice kind="info">{message}</Notice>}
         {secret !== null && <OneTimeValue key={secret.value} {...secret} />}
+        {resetting !== null && (
+          <div
+            className="confirm"
+            role="group"
+            aria-label={tr.members.resetTwoStepOf(resetting.email)}
+          >
+            <p>{tr.members.resetTwoStepWarning(resetting.email)}</p>
+            <button type="button" disabled={busy} autoFocus onClick={() => setResetting(null)}>
+              {tr.members.cancel}
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await api.resetTotp(resetting.id, csrf);
+                  return tr.members.twoStepReset(resetting.email);
+                }, tr.members.twoStepShared).then(() => setResetting(null))
+              }
+            >
+              {tr.members.resetTwoStep}
+            </button>
+          </div>
+        )}
         {removing !== null && (
           <div className="confirm" role="group" aria-label={tr.members.removeOf(removing.email)}>
             <p>{tr.members.removeWarning(removing.email)}</p>
@@ -106,7 +132,7 @@ export function Members() {
                     self={member.id === session.user.id}
                     editable={member.role !== "owner" || session.role === "owner"}
                     roles={grantable}
-                    busy={busy || removing !== null}
+                    busy={busy || removing !== null || resetting !== null}
                     onRole={(role) =>
                       void act(async () => {
                         await api.changeRole(member.id, role, csrf);
@@ -125,6 +151,7 @@ export function Members() {
                         return tr.members.closed(member.email);
                       })
                     }
+                    onResetTwoStep={() => setResetting(member)}
                     onRemove={() => {
                       setRevokeKeys(true);
                       setRemoving(member);
@@ -213,17 +240,22 @@ interface MemberRowProps {
   onRole: (role: Role) => void;
   onReset: () => void;
   onClose: () => void;
+  onResetTwoStep: () => void;
   onRemove: () => void;
 }
 
 function MemberRow(props: MemberRowProps) {
-  const { member, self, editable, roles, busy, onRole, onReset, onClose, onRemove } = props;
+  const { member, self, editable, roles, busy, onRole, onReset, onClose } = props;
+  const { onResetTwoStep, onRemove } = props;
   const { email } = member;
   const [role, setRole] = useState(member.role);
   const open = editable && !self;
   return (
     <tr>
-      <th scope="row">{email}</th>
+      <th scope="row">
+        {email}
+        {member.totp_enabled && <small>{tr.members.twoStep}</small>}
+      </th>
       <td>
         {open ? (
           <span className="actions">
@@ -278,6 +310,16 @@ function MemberRow(props: MemberRowProps) {
             >
               {tr.members.close}
             </button>
+            {member.totp_enabled && (
+              <button
+                type="button"
+                aria-label={tr.members.resetTwoStepOf(email)}
+                disabled={busy}
+                onClick={onResetTwoStep}
+              >
+                {tr.members.resetTwoStep}
+              </button>
+            )}
             <button
               type="button"
               className="danger"

@@ -15,9 +15,9 @@ from docflow_core.health import (
     run_checks,
 )
 from docflow_core.logs import configure_logging
+from docflow_core.secret_box import SecretBox
 from docflow_core.settings import ApiSettings
 from docflow_core.storage import ObjectStore
-from docflow_core.webhooks import SecretBox
 from fastapi import FastAPI, Response
 from prometheus_client import start_http_server
 from psycopg_pool import ConnectionPool
@@ -35,6 +35,7 @@ from docflow_api import (
     reviews,
     schemas,
     tenant,
+    totp,
     webhooks,
 )
 from docflow_api.access_log import AccessLogMiddleware
@@ -81,12 +82,14 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.pool = pool
     app.state.login_limiter = LoginLimiter(settings)
     app.state.request_limiter = RequestLimiter(settings)
-    app.state.webhook_secrets = SecretBox(settings.webhook_key)
+    app.state.webhook_secrets = SecretBox(settings.webhook_key, "DOCFLOW_WEBHOOK_KEY")
+    app.state.totp_secrets = SecretBox(settings.totp_key, "DOCFLOW_TOTP_KEY")
     app.state.object_store = ObjectStore(settings)
     app.add_middleware(BodyLimitMiddleware, limits={"/v1/documents": documents.MAX_BODY_BYTES})
     app.add_middleware(AccessLogMiddleware)
     errors.install(app)
     app.include_router(auth.make_router(settings))
+    app.include_router(totp.make_router(settings))
     app.include_router(api_keys.router)
     app.include_router(members.router)
     app.include_router(members.make_public_router(settings))

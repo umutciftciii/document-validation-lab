@@ -81,6 +81,7 @@ beforeEach(() => {
     "GET /v1/auth/me": () => json(session),
     "GET /v1/flows": () => json({ items: [flow], next_cursor: null }),
     "GET /v1/documents": () => json({ items: [], next_cursor: null }),
+    "GET /v1/auth/totp": () => json({ enabled_at: null, recovery_codes_left: 0 }),
   };
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
@@ -707,6 +708,7 @@ const people = (["owner", "reviewer"] as const).map((role, index) => ({
   id: index === 0 ? "u" : "u2",
   email: index === 0 ? "a@demo.example" : "b@demo.example",
   role,
+  totp_enabled: index === 1,
   api_keys: index === 0 ? [] : ["Muhasebe", "Arşiv"],
   created_at: "2027-01-01T00:00:00Z",
 }));
@@ -776,6 +778,21 @@ test("çıkarılanın anahtarları yalnızca işaret kaldırılırsa açık kal�
   await press(tr.members.removeConfirm);
   expect(await screen.findByText(tr.members.removed("b@demo.example"))).toBeTruthy();
   expect(removals()).toEqual(["/v1/members/u2?keep_api_keys=true"]);
+});
+
+test("üyenin iki adımlı girişi onaydan sonra kapatılır", async () => {
+  showMembers();
+  expect(await screen.findByRole("row", { name: /a@demo.example.*Siz/ })).toBeTruthy();
+  expect(screen.getAllByText(tr.members.twoStep)).toHaveLength(1);
+  await press(tr.members.resetTwoStepOf("b@demo.example"));
+  expect(screen.getByText(/kurtarma kodlarını kaybettiğinden/)).toBeTruthy();
+  routes["DELETE /v1/members/u2/totp"] = () => error(409, "INVALID_STATE");
+  await press(tr.members.resetTwoStep);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.members.twoStepShared);
+  await press(tr.members.resetTwoStepOf("b@demo.example"));
+  routes["DELETE /v1/members/u2/totp"] = () => new Response(null, { status: 204 });
+  await press(tr.members.resetTwoStep);
+  expect(await screen.findByText(tr.members.twoStepReset("b@demo.example"))).toBeTruthy();
 });
 
 test("rol kaydedilene kadar değişmez; paylaşılan hesabın parolası sıfırlanamaz", async () => {
@@ -998,6 +1015,72 @@ test("parola değişince sonraki istek yeni CSRF belirtecini taşır", async () 
   await press(tr.account.closeAll);
   await waitFor(() => expect(goTo).toHaveBeenCalledWith("/giris"));
   expect(new Headers(calls.at(-1)?.init?.headers).get("X-CSRF-Token")).toBe("yeni");
+});
+
+test("iki adımlı giriş kodla açılır, kurtarma kodları bir kez görünür, parolayla kapanır", async () => {
+  const off = { enabled_at: null, recovery_codes_left: 0 };
+  routes["GET /v1/auth/totp"] = () => json(off);
+  render(
+    <SessionProvider>
+      <Account />
+    </SessionProvider>,
+  );
+  await userEvent.type(await screen.findByLabelText(tr.account.yourPassword), "parolam");
+  routes["POST /v1/auth/totp"] = () =>
+    json({ secret: "GEZDGNBV", uri: "otpauth://totp/x?secret=GEZDGNBV" }, 201);
+  await press(tr.account.twoStepStart);
+  expect(await screen.findByRole("img", { name: tr.account.qr })).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>(tr.account.twoStepManual).value).toBe("GEZDGNBV");
+
+  await userEvent.type(screen.getByLabelText(tr.account.twoStepCode), "123456");
+  routes["POST /v1/auth/totp/confirm"] = () => error(403, "TOTP_INVALID");
+  await press(tr.account.twoStepConfirm);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.login.wrongCode);
+  routes["POST /v1/auth/totp/confirm"] = () =>
+    json({ session: { ...session, csrf_token: "yeni" }, recovery_codes: ["abcd-efgh", "ijkl-mnop"] });
+  routes["GET /v1/auth/totp"] = () =>
+    json({ enabled_at: "2027-01-02T10:00:00Z", recovery_codes_left: 2 });
+  await press(tr.account.twoStepConfirm);
+  expect(await screen.findByText("ijkl-mnop")).toBeTruthy();
+  await press(tr.account.saved);
+  expect(screen.queryByText("ijkl-mnop")).toBeNull();
+  expect(await screen.findByText(tr.account.fewCodes)).toBeTruthy();
+
+  await press(tr.account.twoStepClose);
+  await userEvent.type(screen.getByLabelText(tr.account.yourPassword), "parolam");
+  await userEvent.type(screen.getByLabelText(tr.account.anyCode), "abcd-efgh");
+  routes["POST /v1/auth/totp/disable"] = () => new Response(null, { status: 204 });
+  routes["GET /v1/auth/totp"] = () => json(off);
+  await press(tr.account.twoStepClose);
+  expect(await screen.findByText(tr.account.twoStepClosed)).toBeTruthy();
+  expect(body("POST /v1/auth/totp/disable")).toEqual({ password: "parolam", code: "abcd-efgh" });
+  const sent = calls.filter(({ key }) => key === "POST /v1/auth/totp/disable").at(-1);
+  expect(new Headers(sent?.init?.headers).get("X-CSRF-Token")).toBe("yeni");
+});
+
+test("girişte kod yalnızca istenince sorulur", async () => {
+  const goTo = vi.spyOn(navigation, "goTo").mockImplementation(() => undefined);
+  render(<LoginForm returnTo="/" />);
+  await userEvent.type(screen.getByLabelText(tr.login.email), "a@demo.example");
+  await userEvent.type(screen.getByLabelText(tr.login.password), "parolam");
+  expect(screen.queryByLabelText(tr.login.code)).toBeNull();
+  routes["POST /v1/auth/login"] = () => error(401, "TOTP_REQUIRED");
+  await press(tr.actions.signIn);
+  const code = await screen.findByLabelText(tr.login.code);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(code);
+  await userEvent.type(code, "123456");
+  routes["POST /v1/auth/login"] = () => error(401, "TOTP_INVALID");
+  await press(tr.actions.signIn);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.login.wrongCode);
+  routes["POST /v1/auth/login"] = () => json(session);
+  await press(tr.actions.signIn);
+  await waitFor(() => expect(goTo).toHaveBeenCalledWith("/"));
+  expect(body("POST /v1/auth/login")).toEqual({
+    email: "a@demo.example",
+    password: "parolam",
+    code: "123456",
+  });
 });
 
 test("belirteç adresten silinir ve gövdede gönderilir", async () => {
