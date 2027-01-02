@@ -254,6 +254,80 @@ def waybill_d(rng: Random) -> Filled:
     )
 
 
+def waybill_e(rng: Random) -> Filled:
+    """Üç firma üç eş kutuda; kutu adı üstte, sürücü ile depo görevlisi aynı satırda."""
+    s = shipment(rng, COMPANIES[2], "0061200987", "AS-", "%d.%m.%Y")
+    p = s.p
+    return page(
+        s.out,
+        f"""<table><tr><td><b style="font-size:20px">E V R A K - I R S</b><td class=r>Belge No<br><b>
+{p["no"]}</b></table><table class=g><tr><th width=34%>Teslim Alacak<th width=33%>Taşıyan<th>Yükleyen
+</tr><tr><td>{p["to"]}<br>{p["address"]}<br>Vergi No: {p["to_id"]}<td>{p["carrier"]}<br>Plaka:
+{p["plate"]}<br>Treyler: {p["trailer"]}<td>{p["from"]}<br>Liman Yolu 3, Mersin<br>Vergi No:
+{p["from_id"]}</tr></table><br><table><tr><td>Düzenleme: {p["day"]}<td>Hareket: {p["ship"]}<td>Sipariş:
+{p["order"]}</table><br><table class=g><tr><th>Kodu<th>Açıklama<th>Lot<th>Miktar<th>Birimi</tr>
+{lines(s.goods, "code", "name", "lot", "count", "unit")}</table><table style="margin-top:70px"><tr>
+<td>Depo görevlisi<br><br>{p["receiver"]}<td>Araç sürücüsü<br><br>{p["driver"]}</table>""",
+        "h2{font-weight:400}",
+    )
+
+
+def waybill_f(rng: Random) -> Filled:
+    """Sağa yaslı etiketler; alıcı ortada, gönderen sayfa altında, mal satırları çizgisiz."""
+    s = shipment(rng, COMPANIES[4], "0075300142", "BT", "%d/%m/%Y")
+    p = s.p
+
+    def row(label: str, value: str) -> str:
+        return f"<tr><td class=r width=38% style='color:#555'>{label}<td>{value}</tr>"
+
+    return page(
+        s.out,
+        f"""<h2 class=c>Nakil Fişi {p["no"]}</h2><table>{row("fişin tarihi", p["day"])}
+{row("kime", p["to"])}{row("nereye", p["address"])}{row("vergi kimliği", p["to_id"])}
+{row("istek no", p["order"])}{row("yola çıkış", p["ship"])}{row("kamyon", p["plate"])}
+{row("dorse", p["trailer"])}{row("direksiyonda", p["driver"])}{row("nakliye firması", p["carrier"])}
+{row("teslim alan", p["receiver"])}</table><br><table><tr style="border-bottom:1px solid"><th>Cins<th>
+Kod<th class=r>Miktar<th>Birim<th>Kap</tr>{lines(s.goods, "name", "code", "count", "unit", "packs")}
+</table><div style="position:absolute;bottom:60px;left:46px">{p["from"]}<br>Organize San. 14, Denizli
+<br>Gökpınar V.D. {p["from_id"]}</div>""",
+    )
+
+
+def waybill_g(rng: Random) -> Filled:
+    """Cümle içinde yazılmış taşıma bilgisi; iki firma sayfanın iki ucunda, etiketler kısaltma."""
+    s = shipment(rng, COMPANIES[1], "0044100278", "HY/26-", "%d.%m.%Y")
+    p = s.p
+    return page(
+        s.out,
+        f"""<div class=f><div><b>{p["from"]}</b><br>İnşaatçılar Çarşısı 21, Eskişehir<br>VN {p["from_id"]}
+</div><div class=r style="font-size:18px">İRSALİYE<br>{p["no"]}</div></div><hr><div class=f><div
+style="flex:1.6"><div class=s>MÜŞTERİ</div>{p["to"]}<br>{p["address"]}<br>VN {p["to_id"]}</div><div>
+<table><tr><td class=s>TAR.<td>{p["day"]}<tr><td class=s>SEVK<td>{p["ship"]}<tr><td class=s>REF.<td>
+{p["order"]}</table></div></div><br><table class=g><tr><th>Sıra<th>Ürün adı<th>Ürün kodu<th>Mkt.<th>Br.
+<th>Koli</tr>{lines(s.goods, "n", "name", "code", "count", "unit", "packs")}</table><br><br>
+<p>Yukarıdaki mallar {p["carrier"]} firmasının {p["plate"]} plakalı aracına yüklenmiştir.</p>
+<table class=g style="margin-top:30px"><tr class=s><td>YÜKLEYEN<td>ŞOFÖR<td>KONTROL</tr><tr><td>
+{p["receiver"]}<td>{p["driver"]}<td>{escape(person(rng))}</tr></table>""",
+    )
+
+
+def waybill_h(rng: Random) -> Filled:
+    """Mallar üstte; taraflar ve taşıma bilgisi altta, dört dar sütunda."""
+    s = shipment(rng, COMPANIES[0], "0029900861", "M-", "%d/%m/%y")
+    p = s.p
+    return page(
+        s.out,
+        f"""<div class=f><b style="font-size:16px">TESLİMAT BELGESİ</b><span class=c>{p["no"]}</span>
+<span class=r>{p["day"]}</span></div><br><table class=g><tr><th>Miktar<th>Birim<th>Mal<th>Seri<th>Kod
+</tr>{lines(s.goods, "count", "unit", "name", "lot", "code")}</table><br><table class=g
+style="font-size:11px"><tr style="background:#eee"><th width=27%>GÖNDEREN<th width=27%>ALICI<th
+width=24%>NAKLİYE<th>GÖREVLİLER</tr><tr><td>{p["from"]}<br><br>{p["from_id"]}<td>{p["to"]}<br>
+{p["address"]}<br>{p["to_id"]}<td>{p["carrier"]}<br>{p["plate"]}<br>{p["trailer"]}<br>Çıkış {p["ship"]}
+<td><span class=s>Sürücü</span><br>{p["driver"]}<br><span class=s>Teslim alan</span><br>{p["receiver"]}
+</tr></table><p>Alıcı sipariş no {p["order"]}</p>""",
+    )
+
+
 def application(rng: Random, style: str) -> tuple[Filled, dict[str, str]]:
     out = Filled(FORM)
     income = thousands(rng.randrange(18, 190) * 500)
@@ -359,6 +433,111 @@ def form_d(rng: Random) -> Filled:
     )
 
 
+def form_e(rng: Random) -> Filled:
+    """Kira başvurusu: iki kişinin bilgileri aynı satırlarda, etiket her değerin üstünde."""
+    out, p = application(rng, "%d.%m.%Y")
+
+    def both(label: str, one: str, two: str) -> str:
+        return (
+            f"<tr><td width=50%><div class=s>{label}</div>{one or '&nbsp;'}</td>"
+            f"<td><div class=s>{label}</div>{two or '&nbsp;'}</td></tr>"
+        )
+
+    return page(
+        out,
+        f"""<h2>KURMACA EMLAK | Kiralama Talebi</h2><table><tr><td>Talep: {p["no"]}<td>Ofis:
+{p["branch"]}<td>{p["day"]}</table><br><table class=g><tr style="background:#dde6ee"><th>KİRACI ADAYI
+<th>KEFİL</tr>{both("Ad ve soyad", p["name"], p["g_name"])}{both("TCKN", p["id"], p["g_id"])}
+{both("Telefon", p["phone"], p["g_phone"])}</table><br><table class=g><tr><td><div class=s>Doğum</div>
+{p["born"]}<td><div class=s>Aylık kazanç</div>{p["income"]}<td width=55%><div class=s>Şimdiki ev</div>
+{p["address"]}</tr></table><p>Depozito hesabı: {p["accounts"]}</p><p class=r style="margin-top:80px">
+Danışman<br>{p["officer"]}</p>""",
+    )
+
+
+def form_f(rng: Random) -> Filled:
+    """Alt alta iki blok, aynı etiketler; kefil bloğu üstte, etiketler solda."""
+    out, p = application(rng, "%d/%m/%Y")
+
+    def block(title: str, *rows: tuple[str, str]) -> str:
+        body = "".join(f"<tr><td width=30%>{label}<td>{value}</tr>" for label, value in rows)
+        return (
+            f"<h4 style='margin:22px 0 4px;border-bottom:2px solid #a60'>{title}</h4>"
+            f"<table>{body}</table>"
+        )
+
+    return page(
+        out,
+        f"""<div class=f><b style="font-size:19px">TASLAK KOOPERATİFİ</b><div class=r>Form {
+            p["no"]
+        }<br>
+{p["branch"]}, {p["day"]}</div></div>
+{block("Kefil olan ortak", ("Adı", p["g_name"]), ("Kimlik", p["g_id"]), ("Telefon", p["g_phone"]))}
+{
+            block(
+                "Başvuran ortak",
+                ("Adı", p["name"]),
+                ("Kimlik", p["id"]),
+                ("Telefon", p["phone"]),
+                ("Doğum tarihi", p["born"]),
+                ("Konutu", p["address"]),
+                ("Aylık geliri", p["income"]),
+            )
+        }
+{block("İstenen hesap", ("", p["accounts"]))}<p style="margin-top:60px">Kaydeden: {
+            p["officer"]
+        }</p>""",
+    )
+
+
+def form_g(rng: Random) -> Filled:
+    """Dernek üyeliği: sol dar sütunda öneren üye, sağda başvuran; şube etiketsiz cümlede."""
+    out, p = application(rng, "%d.%m.%Y")
+    return page(
+        out,
+        f"""<h3 class=c>UYDURMA SPOR KULÜBÜ<br>ÜYELİK BAŞVURUSU</h3><p class=r>No {p["no"]}</p>
+<div class=f><div style="flex:0 0 230px;background:#f3f0e6;padding:10px"><b>Kefil üye</b><p>{p["g_name"]}
+</p><p>Kimlik {p["g_id"]}</p><p>Tel {p["g_phone"]}</p></div><div style="padding:10px"><b>Yeni üye</b>
+<p>{p["name"]}</p><p>Kimlik {p["id"]}</p><p>Tel {p["phone"]}</p><p>Doğum {p["born"]}</p><p>Ev
+{p["address"]}</p></div></div><p>{p["branch"]} tesisine {p["day"]} tarihinde başvurulmuştur. Beyan edilen
+aylık gelir {p["income"]} TL.</p><p>Aidat hesabı</p><p>{p["accounts"]}</p>
+<div style="margin-top:50px">Onaylayan<br>{p["officer"]}</div>""",
+    )
+
+
+def form_h(rng: Random) -> Filled:
+    """Çizelge: etiketler sütun başlığında, iki kişi iki satırda."""
+    out, p = application(rng, "%d/%m/%Y")
+    return page(
+        out,
+        f"""<table><tr><td><b style="font-size:17px">SANAL EĞİTİM VAKFI</b><br>Burs İstek Formu<td class=r>
+Kayıt no: {p["no"]}<br>Kayıt günü: {p["day"]}<br>Merkez: {p["branch"]}</table><br><table class=g>
+<tr style="background:#e8e8f4"><th><th>Ad soyad<th>Kimlik no<th>Cep telefonu<th>Doğum günü</tr><tr><td>
+Öğrenci<td>{p["name"]}<td>{p["id"]}<td>{p["phone"]}<td>{p["born"]}</tr><tr><td>Kefil<td>{p["g_name"]}<td>
+{p["g_id"]}<td>{p["g_phone"]}<td></tr></table><br><table class=g><tr><td width=30%>Aile geliri<td>
+{p["income"]}</tr><tr><td>Ev adresi<td>{p["address"]}</tr></table><p>Ödeme: {p["accounts"]}</p>
+<p style="margin-top:70px">Kaydı alan {p["officer"]}</p>""",
+    )
+
+
 type Maker = Callable[[Random], Filled]
-WAYBILLS: dict[str, Maker] = {"a": waybill_a, "b": waybill_b, "c": waybill_c, "d": waybill_d}
-FORMS: dict[str, Maker] = {"a": form_a, "b": form_b, "c": form_c, "d": form_d}
+WAYBILLS: dict[str, Maker] = {
+    "a": waybill_a,
+    "b": waybill_b,
+    "c": waybill_c,
+    "d": waybill_d,
+    "e": waybill_e,
+    "f": waybill_f,
+    "g": waybill_g,
+    "h": waybill_h,
+}
+FORMS: dict[str, Maker] = {
+    "a": form_a,
+    "b": form_b,
+    "c": form_c,
+    "d": form_d,
+    "e": form_e,
+    "f": form_f,
+    "g": form_g,
+    "h": form_h,
+}
