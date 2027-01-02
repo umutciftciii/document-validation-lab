@@ -16,14 +16,16 @@ from docflow_worker.layers.extraction.grounding import ground
 from docflow_worker.layers.extraction.hybrid import assemble, layout_text, prompt_text
 from docflow_worker.layers.extraction.invoice import completed
 from docflow_worker.layers.extraction.nuextract import template
+from docflow_worker.layers.extraction.places import settled
 from docflow_worker.layers.extraction.reading import Reading
+from docflow_worker.layers.extraction.split_rows import merged
 from docflow_worker.model_service import SECONDS, AnswerInvalid, ModelService
 
 ANSWER_TOKENS = 4000
 
 
 class LocalExtractor:
-    version = "nuextract3-q4-hybrid-10"
+    version = "nuextract3-q4-hybrid-12"
 
     def __init__(self, url: str, seconds: float = SECONDS) -> None:
         self._model = ModelService(url, seconds)
@@ -79,7 +81,12 @@ class LocalExtractor:
         except AnswerInvalid:
             return None
         # Kalem ve taraf kuralları tasarımı bilmeyen okuma içindir; örnekle okunanı bozar.
-        return ground(answer, Reading(text), known).extraction()
+        answer = settled(answer, layout, example, known)
+        found = ground(answer, Reading(text), known)
+        for table in known.tables:
+            shown = example.tables[table.name]
+            found.tables[table.name] = merged(found.tables[table.name], shown, table)
+        return found.extraction()
 
 
 def covered(schema: DocumentSchema, example: Example) -> DocumentSchema:

@@ -876,6 +876,13 @@ def test_colon_before_a_value_is_not_part_of_it() -> None:
     assert found.fields["invoice_number"].value == "MYT36160"
 
 
+def test_separator_after_a_value_is_not_part_of_it() -> None:
+    page = read("Fatura No MYT36160, Kızılay")
+    for answer, value in (("MYT36160", "MYT36160"), ("MYT36160,", "MYT36160,")):
+        found = assemble({"invoice_number": answer}, page, SCHEMA)
+        assert found.fields["invoice_number"].value == value
+
+
 def invoice_date(drawing: str, answer: str) -> tuple[object, list[str]]:
     result = assemble(ANSWER | {"issue_date": answer}, read(drawing), SCHEMA)
     return result.fields["issue_date"].value, list(result.reasons)
