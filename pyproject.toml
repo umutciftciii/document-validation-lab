@@ -51,7 +51,7 @@ strict = true
 untyped_calls_exclude = ["dramatiq"] # tiplerini kısmen bildiriyor
 plugins = ["pydantic.mypy"]
 explicit_package_bases = true
-mypy_path = ["apps/api/src", "apps/worker/src", "packages/contracts/src", "packages/core/src", "packages/validation/src"]
+mypy_path = ["apps/api/src", "apps/worker/src", "packages/contracts/src", "packages/core/src", "packages/validation/src", "scripts"]
 files = ["apps", "packages", "scripts", "tests"]
 exclude = ["node_modules", "\\.next"]
 
@@ -60,7 +60,7 @@ module = ["cv2.*", "onnxruntime.*", "boto3.*", "botocore.*", "pypdfium2.*", "rep
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "scripts"]
 markers = ["stack: çalışan Compose ortamı ister (make stack-test)"]
 addopts = "-m 'not stack' -ra --strict-markers --strict-config --import-mode=importlib"
 testpaths = ["apps", "packages", "tests"]
