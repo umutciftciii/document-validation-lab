@@ -21,7 +21,7 @@ from docflow_contracts.types import (
 
 from docflow_worker.layers.extraction.grounding import NOT_FOUND, UNPROVEN, Grounded, Row
 from docflow_worker.layers.extraction.names import whole_name
-from docflow_worker.layers.extraction.parties import settle_parties
+from docflow_worker.layers.extraction.parties import in_address, settle_parties
 from docflow_worker.layers.extraction.reading import Line, Number, Reading, join, segments
 
 TABLE = "line_items"
@@ -341,6 +341,10 @@ def settle_header(
     number = fields["invoice_number"].value
     if number is not None and not any(c.isdigit() for c in str(number)):
         fields["invoice_number"] = NOT_FOUND  # belgenin başlığı veya türü
+    elif in_address(answer, fields, reading):
+        fields["invoice_number"] = UNPROVEN  # `Çınar Sok. No: 94/1`
+    if reading.unsure_date(fields["issue_date"]):
+        result.reasons.append("DATE_ORDER_UNCERTAIN")
 
 
 def settle_tax_id(answer: Mapping[str, object], fields: Row, reading: Reading) -> FieldValue:
