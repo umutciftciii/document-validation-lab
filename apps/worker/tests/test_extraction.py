@@ -178,6 +178,56 @@ def test_tax_id_given_to_the_buyer_by_mistake_is_returned() -> None:
     assert tax_id(None, buyer_tax_id="0000938315") == (None, "not_found")
 
 
+OURS = "0000938315"  # PARTIES'teki alıcı: belgeyi yükleyen çalışma alanı
+THEIRS = "0000201775"
+SWAPPED = {
+    "supplier_name": "Alıcı Ticaret Ltd.",
+    "supplier_tax_id": OURS,
+    "buyer_name": "Örnek Çelik A.Ş.",
+    "buyer_tax_id": THEIRS,
+}
+
+
+def supplier(
+    answer: dict[str, Any], drawing: str = PARTIES, own: str = OURS
+) -> tuple[object, object, list[str]]:
+    result = assemble(answer, read(drawing), SCHEMA, [own])
+    name, number = result.fields["supplier_name"].value, result.fields["supplier_tax_id"].value
+    return name, number, list(result.reasons)
+
+
+def test_buyer_read_as_supplier_is_corrected_and_marked() -> None:
+    right = ("Örnek Çelik A.Ş.", THEIRS, ["SUPPLIER_CORRECTED"])
+    assert supplier(SWAPPED) == right
+    assert supplier(SWAPPED | {"buyer_name": None}) == right
+    assert supplier(SWAPPED | {"supplier_name": "Örnek Çelik A.Ş."}) == right
+    assert supplier(SWAPPED | {"buyer_name": None, "buyer_tax_id": None}) == right
+
+
+def test_right_supplier_is_neither_changed_nor_marked() -> None:
+    answer = {"supplier_name": "Örnek Çelik A.Ş.", "supplier_tax_id": THEIRS}
+    assert supplier(answer) == ("Örnek Çelik A.Ş.", THEIRS, [])
+    assert supplier(answer | {"supplier_tax_id": None}) == ("Örnek Çelik A.Ş.", THEIRS, [])
+
+
+def test_supplier_without_a_printed_number_has_none() -> None:
+    drawing = PARTIES.replace("VKN: Örnek V.D. 0000201775", "")
+    name, number, reasons = supplier(SWAPPED | {"buyer_tax_id": None}, drawing)
+    assert (number, reasons) == (None, ["SUPPLIER_CORRECTED"])
+    assert name != "Alıcı Ticaret Ltd."
+
+
+def test_unclear_parties_are_left_for_the_warning() -> None:
+    """Denetim haneleri tutan telefon satıcı numarası değildir."""
+    phone = PARTIES.replace("VKN: Örnek V.D. ", "Telefon: ")
+    unsure = SWAPPED | {"buyer_tax_id": None}
+    assert supplier(unsure, phone) == ("Alıcı Ticaret Ltd.", OURS, [])
+    two = PARTIES + "VKN: 0000161561"
+    assert supplier(unsure, two) == ("Alıcı Ticaret Ltd.", OURS, [])
+    elsewhere = supplier(SWAPPED, own="0000161561")  # bizim numaramız belgede basılı değil
+    assert elsewhere == ("Alıcı Ticaret Ltd.", OURS, [])
+
+
 def test_foreign_tax_id_keeps_its_parts() -> None:
     drawing = "Örnek Çelik A.Ş.\nVAT No: GB 123 4567 89"
     assert tax_id("GB 123 4567 89", drawing) == ("GB 123 4567 89", None)

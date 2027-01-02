@@ -6,7 +6,7 @@ Hiçbir değer hesaplanıp yazılmaz: aritmetik, belgede basılı sayılar aras�
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from decimal import Decimal
 from itertools import combinations
 
@@ -20,6 +20,7 @@ from docflow_contracts.types import (
 )
 
 from docflow_worker.layers.extraction.grounding import NOT_FOUND, UNPROVEN, Grounded, Row
+from docflow_worker.layers.extraction.parties import LEGAL_FORM, settle_parties
 from docflow_worker.layers.extraction.reading import Line, Number, Reading, fold, join, segments
 
 TABLE = "line_items"
@@ -61,7 +62,6 @@ COLUMNS: dict[str, ValueType] = {
     "line_total": "decimal",
 }
 TAX_ID = re.compile(r"\d{10}|[1-9]\d{10}")  # VKN veya TCKN
-LEGAL_FORM = frozenset(["as", "ltd", "sti", "san", "tic", "ve", "limited", "sirketi", "anonim"])
 REGISTRY = re.compile(r"\d{16}")  # MERSİS
 ALIGNED = 0.03  # sayfa genişliğine oranla
 VAT_COUNTRY = re.compile(
@@ -303,10 +303,18 @@ def amount(value: FieldValue) -> Decimal | None:
 # --- Taraflar ve numaralar ---
 
 
-def settle_header(answer: Mapping[str, object], result: Grounded, reading: Reading) -> None:
+def settle_header(
+    answer: Mapping[str, object],
+    result: Grounded,
+    reading: Reading,
+    own_ids: Collection[str] = (),
+) -> None:
     fields = result.fields
     fields["supplier_name"] = whole_name(fields["supplier_name"], reading)
     fields["supplier_tax_id"] = settle_tax_id(answer, fields, reading)
+    if settle_parties(answer, fields, reading, own_ids):
+        result.reasons.append("SUPPLIER_CORRECTED")
+    fields["supplier_name"] = whole_name(fields["supplier_name"], reading)
     number = fields["invoice_number"].value
     if number is not None and not any(c.isdigit() for c in str(number)):
         fields["invoice_number"] = NOT_FOUND  # belgenin başlığı veya türü
