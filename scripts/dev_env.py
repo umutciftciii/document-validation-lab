@@ -24,14 +24,20 @@ def merge(example: str, current: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def write(target: Path, current: str, merged: str) -> bool:
+    if merged == current:
+        return False
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(merged)
+    return True
+
+
 def main() -> None:
     target = ROOT / ".env"
     current = target.read_text(encoding="utf-8") if target.exists() else ""
     merged = merge((ROOT / ".env.example").read_text(encoding="utf-8"), current)
-    if merged != current:
-        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            file.write(merged)
+    if write(target, current, merged):
         print(".env hazır")
 
 
