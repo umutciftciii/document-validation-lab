@@ -20,6 +20,7 @@ import { Notice } from "./notice";
 import { PageViewer } from "./page-viewer";
 import { ReviewBar } from "./review-bar";
 import { handleSignedOut, useSession } from "./session";
+import { TeachButton } from "./teach-button";
 import { StatusBadge, isWorking } from "./status-badge";
 import { useLeaveWarning } from "./use-leave-warning";
 
@@ -131,6 +132,9 @@ function Details({ document, result, ...actions }: Loaded & Actions) {
         <Failed key={document.latest_job.id} document={document} onReload={actions.onReload} />
       )}
       {result !== null && <Decision result={result} />}
+      {result?.status === "approved" && document.mime_type !== "application/xml" && (
+        <TeachButton documentId={document.id} schema={result.schema} />
+      )}
       {result !== null && <Result document={document} result={result} {...actions} />}
     </>
   );
