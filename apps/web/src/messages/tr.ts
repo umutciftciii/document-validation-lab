@@ -213,7 +213,10 @@ export const tr = {
     remove: "Çıkar",
     removeOf: (email: string) => `Çıkar: ${email}`,
     removeWarning: (email: string) =>
-      `${email} çıkarılsın mı? Oturumları ve verdiği davetler hemen kapanır. Bildiği API anahtarları çalışmaya devam eder; gerekiyorsa API anahtarları sayfasından iptal edin.`,
+      `${email} çıkarılsın mı? Oturumları ve verdiği davetler hemen kapanır. Başkasının oluşturduğu bir API anahtarını biliyorsa onu API anahtarları sayfasından ayrıca iptal edin.`,
+    revokeKeys: (count: number) => `Oluşturduğu ${count} API anahtarını da iptal et`,
+    revokeKeysHint: (names: string) =>
+      `${names}. İptal edilen anahtarı kullanan programlar durur. İşareti kaldırırsanız bu kişi anahtarla belgelere erişmeyi sürdürebilir.`,
     removeConfirm: "Üyeyi çıkar",
     cancel: "Vazgeç",
     roleSaved: (email: string) => `Rol kaydedildi: ${email}`,
@@ -241,7 +244,7 @@ export const tr = {
   apiKeys: {
     title: "API anahtarları",
     readOnly: "API anahtarlarını yalnızca yöneticiler görebilir.",
-    hint: "Programlarınız belge gönderirken ve sonuç okurken anahtarı X-API-Key başlığında gönderir. Anahtar kişiye değil çalışma alanına aittir: oluşturan kişi ayrılsa da çalışır.",
+    hint: "Programlarınız belge gönderirken ve sonuç okurken anahtarı X-API-Key başlığında gönderir. Oluşturan kişi üyelikten çıkarılırken anahtarları da iptal edilir; yönetici isterse açık bırakır.",
     none: "Geçerli anahtar yok.",
     name: "Ad",
     nameHint: "Anahtarı kullanacak programı yazın; örneğin Muhasebe aktarımı.",

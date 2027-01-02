@@ -144,7 +144,8 @@ button.quiet.danger {
   border-radius: 14px;
   background: var(--ground);
 }
-.confirm p {
+.confirm p,
+.confirm .check {
   flex: 1 1 100%;
   margin: 0;
 }
@@ -423,7 +424,8 @@ button.quiet.danger {
   color: #f3cfd6;
 }
 .login label.check,
-.settings label.check {
+.settings label.check,
+.confirm label.check {
   display: flex;
   align-items: center;
   gap: 8px;

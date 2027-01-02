@@ -34,6 +34,8 @@ export function Members() {
     messages: { 404: tr.members.gone, 422: tr.members.invalid },
   });
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [revokeKeys, setRevokeKeys] = useState(true);
+  const keysId = useId();
 
   if (!manager) return <p>{tr.members.readOnly}</p>;
   const csrf = session.csrf_token;
@@ -50,6 +52,21 @@ export function Members() {
         {removing !== null && (
           <div className="confirm" role="group" aria-label={tr.members.removeOf(removing.email)}>
             <p>{tr.members.removeWarning(removing.email)}</p>
+            {removing.api_keys.length > 0 && (
+              <>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={revokeKeys}
+                    disabled={busy}
+                    aria-describedby={keysId}
+                    onChange={(event) => setRevokeKeys(event.target.checked)}
+                  />
+                  {tr.members.revokeKeys(removing.api_keys.length)}
+                </label>
+                <p id={keysId}>{tr.members.revokeKeysHint(removing.api_keys.join(", "))}</p>
+              </>
+            )}
             <button type="button" disabled={busy} autoFocus onClick={() => setRemoving(null)}>
               {tr.members.cancel}
             </button>
@@ -59,7 +76,7 @@ export function Members() {
               disabled={busy}
               onClick={() =>
                 void act(async () => {
-                  await api.removeMember(removing.id, csrf);
+                  await api.removeMember(removing.id, !revokeKeys, csrf);
                   return tr.members.removed(removing.email);
                 }, tr.members.lastOwner).then(() => setRemoving(null))
               }
@@ -108,7 +125,10 @@ export function Members() {
                         return tr.members.closed(member.email);
                       })
                     }
-                    onRemove={() => setRemoving(member)}
+                    onRemove={() => {
+                      setRevokeKeys(true);
+                      setRemoving(member);
+                    }}
                   />
                 ))}
               </tbody>
