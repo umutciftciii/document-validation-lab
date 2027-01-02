@@ -1,5 +1,9 @@
 /** Sözleşmeden üretilen tipler. `Document` ve `Error` tarayıcı adlarıyla çakıştığı için yeniden adlandırılır. */
 export type {
+  ApiKey,
+  ApiKeyCreate,
+  ApiKeyCreated,
+  ApiScope,
   Document as DocumentRecord,
   DocumentAccepted,
   DocumentStatus,

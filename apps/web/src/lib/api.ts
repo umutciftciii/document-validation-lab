@@ -1,4 +1,7 @@
 import type {
+  ApiKey,
+  ApiKeyCreate,
+  ApiKeyCreated,
   DocumentAccepted,
   DocumentRecord,
   DocumentStatus,
@@ -143,6 +146,14 @@ export const api = {
     post<InvitationCreated>("/v1/invitations", invitation, csrfToken),
   revokeInvitation: (id: string, csrfToken: string) =>
     request<void>(`/v1/invitations/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
+  apiKeys: (signal: AbortSignal) => all<ApiKey>("/v1/api-keys", signal),
+  createApiKey: (key: ApiKeyCreate, csrfToken: string) =>
+    post<ApiKeyCreated>("/v1/api-keys", key, csrfToken),
+  revokeApiKey: (id: string, csrfToken: string) =>
+    request<void>(`/v1/api-keys/${encodeURIComponent(id)}`, {
       method: "DELETE",
       headers: { "X-CSRF-Token": csrfToken },
     }),

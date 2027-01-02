@@ -1,0 +1,33 @@
+# İnternete açılan tek servis. Sertifikayı Let's Encrypt'ten kendisi alır ve yeniler.
+{
+	admin off
+}
+
+{$DOCFLOW_DOMAIN} {
+	# Sertifika bildirimleri için e-posta; yerel denemede `internal`.
+	tls {$DOCFLOW_TLS}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-Via
+	}
+
+	# En büyük dosya 15 MB'tır; kalanı form başlıklarıdır.
+	request_body {
+		max_size 17MB
+	}
+
+	# API anahtarıyla gelen istek doğrudan API'ye, tarayıcınınki web arayüzüne gider.
+	# Oturum uçları API anahtarı almaz: hep web üzerinden geçer, giriş sınırı istemciyi tanır.
+	@api_key {
+		path /v1/*
+		not path /v1/auth/*
+		header X-API-Key *
+	}
+	reverse_proxy @api_key api:8000 {
+		header_up -X-DocFlow-*
+	}
+	# İstemcinin yazdığı X-Forwarded-For güvenilmez; Caddy onu bağlanan adresle değiştirir.
+	reverse_proxy web:3000
+}

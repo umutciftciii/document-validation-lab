@@ -6,6 +6,7 @@
 !pnpm-workspace.yaml
 !apps
 !packages
+!infra/backup
 **/node_modules
 **/.next
 **/.venv

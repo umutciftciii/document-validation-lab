@@ -283,29 +283,13 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [name, scopes]
-              properties:
-                name: {type: string, minLength: 1, maxLength: 120}
-                scopes:
-                  type: array
-                  minItems: 1
-                  uniqueItems: true
-                  items: {$ref: '#/components/schemas/ApiScope'}
-                expires_at: {type: [string, 'null'], format: date-time}
+            schema: {$ref: '#/components/schemas/ApiKeyCreate'}
       responses:
         '201':
           description: Anahtar oluşturuldu. `secret` yalnızca bu yanıtta görünür.
           content:
             application/json:
-              schema:
-                type: object
-                required: [api_key, secret]
-                properties:
-                  api_key: {$ref: '#/components/schemas/ApiKey'}
-                  secret: {type: string}
+              schema: {$ref: '#/components/schemas/ApiKeyCreated'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationError'}
@@ -1537,7 +1521,7 @@ components:
           items: {type: string, pattern: '^[0-9A-Z]{5,20}$'}
     ApiKey:
       type: object
-      required: [id, name, prefix, scopes, created_at, expires_at, revoked_at, last_used_at]
+      required: [id, name, prefix, scopes, created_by, created_at, expires_at, revoked_at, last_used_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
@@ -1545,10 +1529,32 @@ components:
         scopes:
           type: array
           items: {$ref: '#/components/schemas/ApiScope'}
+        created_by:
+          type: [string, 'null']
+          format: email
+          description: Oluşturan üyenin e-postası. Kişi artık üye değilse null; anahtar yine çalışır.
         created_at: {type: string, format: date-time}
         expires_at: {type: [string, 'null'], format: date-time}
         revoked_at: {type: [string, 'null'], format: date-time}
         last_used_at: {type: [string, 'null'], format: date-time}
+    ApiKeyCreate:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/ApiScope'}
+        expires_at: {type: [string, 'null'], format: date-time}
+    ApiKeyCreated:
+      type: object
+      required: [api_key, secret]
+      properties:
+        api_key: {$ref: '#/components/schemas/ApiKey'}
+        secret: {type: string}
 
     ReviewPolicy:
       type: object

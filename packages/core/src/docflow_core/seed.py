@@ -94,6 +94,8 @@ def seed(connection: psycopg.Connection[Any], definition: dict[str, Any], passwo
 
 
 if __name__ == "__main__":
+    if not (shared := os.environ["DOCFLOW_DEMO_PASSWORD"]):
+        sys.exit("DOCFLOW_DEMO_PASSWORD boş; `make up` .env dosyasını tamamlar.")
     invoice = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     with psycopg.connect(os.environ["DOCFLOW_MIGRATION_DATABASE_URL"], autocommit=True) as db:
-        seed(db, invoice, os.environ["DOCFLOW_DEMO_PASSWORD"])
+        seed(db, invoice, shared)
