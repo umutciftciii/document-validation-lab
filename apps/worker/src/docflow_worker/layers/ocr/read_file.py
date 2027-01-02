@@ -17,7 +17,7 @@ import resource
 import sys
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from docflow_worker.errors import DocumentError
 from docflow_worker.inspect_file import (
@@ -28,6 +28,7 @@ from docflow_worker.inspect_file import (
     limit_resources,
     pdf_errors,
 )
+from docflow_worker.layers.ocr.boxes import CHECKED, EMPTY, Square, erase, squares
 from docflow_worker.sandbox import seal
 
 DETECTOR = "PP-OCRv5_mobile_det"
@@ -55,6 +56,11 @@ MAX_LINE_WIDTH = 3200
 MAX_IMAGE_SHARE = 0.5
 MAX_BROKEN_SHARE = 0.1
 
+# İşaret kutusu aranan görüntü
+MARK_DPI = 200
+# Kutunun içinde bunlardan biri varsa işaret değil, harf veya rakam hanesidir.
+LETTERS = frozenset("0123456789ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWYZabcçdefgğhıijklmnoöpqrsştuüvwyz")
+
 type Box = tuple[float, float, float, float]
 type Word = dict[str, object]
 
@@ -65,6 +71,12 @@ def make_word(text: str, box: Box, confidence: float | None = None) -> Word:
     if confidence is not None:
         word["confidence"] = round(min(max(confidence, 0.0), 1.0), 4)
     return word
+
+
+def mark(square: Square, image: Any) -> Word:
+    height, width = image.shape[:2]
+    box = (square.left / width, square.top / height, square.right / width, square.bottom / height)
+    return make_word(CHECKED if square.checked else EMPTY, box)
 
 
 # --- Metin katmanı ---
@@ -132,6 +144,24 @@ def layer_is_usable(page: Any, words: list[Word]) -> bool:
     return bool(largest <= MAX_IMAGE_SHARE * width * height)
 
 
+def with_marks(words: list[Word], image: Any) -> list[Word]:
+    """Kutunun içine basılmış çarpının yerine kutu geçer; yazıya denk gelen kare kutu değildir."""
+    marks: list[Word] = []
+    for square in squares(image):
+        found = mark(square, image)
+        under = [word for word in words if centre_in(word, found) or centre_in(found, word)]
+        if all(len(text := str(word["text"])) == 1 and text not in LETTERS for word in under):
+            marks.append(found)
+            words = [word for word in words if word not in under]
+    return words + marks
+
+
+def centre_in(one: Word, other: Word) -> bool:
+    left, top, right, bottom = cast("list[float]", one["bbox"])
+    x0, y0, x1, y1 = cast("list[float]", other["bbox"])
+    return x0 <= (left + right) / 2 <= x1 and y0 <= (top + bottom) / 2 <= y1
+
+
 def read_text_layer(content: bytes) -> list[list[Word] | None]:
     import pypdfium2
 
@@ -143,7 +173,8 @@ def read_text_layer(content: bytes) -> list[list[Word] | None]:
         pages: list[list[Word] | None] = []
         for page in document:
             words = text_words(page)
-            pages.append(words if layer_is_usable(page, words) else None)
+            usable = layer_is_usable(page, words)
+            pages.append(with_marks(words, pdf_image(page, MARK_DPI)) if usable else None)
         return pages
 
 
@@ -267,7 +298,10 @@ class Ocr:
         return words
 
     def read(self, image: Any) -> list[Word]:
-        return [word for corners in self.lines(image) for word in self.words(image, corners)]
+        found = squares(image)
+        clean = erase(image, found) if found else image
+        words = [word for corners in self.lines(clean) for word in self.words(clean, corners)]
+        return words + [mark(square, image) for square in found]
 
 
 type Letter = tuple[str, int, float]
@@ -409,19 +443,31 @@ def read_images(content: bytes, ocr: Ocr, dpi: int, numbers: list[int]) -> list[
         return [ocr.read(pdf_image(document[number - 1], dpi)) for number in numbers]
 
 
+def one_blas_thread() -> None:
+    """numpy yüklenmeden çağrılır.
+
+    Yoksa çekirdek başına bellek ayrılır. Dahası, süreç kapanırken yeni doğan iş parçacığı
+    `rseq` çağrısı reddedildiği için süreci arada bir öldürür.
+    """
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
+
 def main() -> None:
     import pypdfium2.raw  # noqa: F401  kitaplık kapanmadan yüklenir
 
     result: dict[str, object]
     pages: object = None
     try:
+        one_blas_thread()
         if len(sys.argv) == 1:
-            limit_resources()
+            import cv2
+
+            limit_resources(OCR_MEMORY_BYTES)
+            cv2.setNumThreads(1)  # yeni iş parçacığı yasak
             seal()
             pages = read_text_layer(sys.stdin.buffer.read())
         else:
             models, dpi, numbers = sys.argv[1:]
-            os.environ["OPENBLAS_NUM_THREADS"] = "1"  # yoksa çekirdek başına bellek ayırır
             # ONNX Runtime 1.32 kullanım bilgisini varsayılan olarak Microsoft'a yollar.
             os.environ["ORT_DISABLE_TELEMETRY"] = "1"
             limit_resources(OCR_MEMORY_BYTES, OCR_CPU_SECONDS, processes=None)
