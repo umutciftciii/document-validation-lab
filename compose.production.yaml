@@ -1,0 +1,102 @@
+# Sunucu kurulumu: compose.yaml'ın üstüne eklenir (docs/20-KURULUM.md).
+# `scripts/production_env.py`, .env içine COMPOSE_FILE yazar; sonraki komutlar ikisini birlikte okur.
+x-logging: &logging
+  # Loglar diski doldurmasın; servis başına en çok 50 MB.
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "5"}
+
+services:
+  proxy:
+    <<: *logging
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      DOCFLOW_DOMAIN: ${DOCFLOW_DOMAIN:?scripts/production_env.py çalıştırın}
+      DOCFLOW_TLS: ${DOCFLOW_TLS:?}
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    # Sertifika almak için internete çıkar; veritabanına, kuyruğa ve depoya ulaşamaz.
+    networks: [edge, front]
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    depends_on:
+      web: {condition: service_healthy}
+      api: {condition: service_healthy}
+    # Ayarını okuyana kadar gelen bağlantılar düşer; `up --wait` bunu bekler.
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "443"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    mem_limit: 256m
+
+  # Bazı Compose sürümleri ortak bloktan gelen `!reset` işaretini yok sayar; her servise yazılır.
+  postgres:
+    <<: *logging
+    ports: !reset []
+    networks: !override [backend]
+
+  valkey:
+    <<: *logging
+    ports: !reset []
+    networks: !override [backend]
+
+  seaweedfs:
+    <<: *logging
+    ports: !reset []
+    networks: !override [backend]
+
+  # Demo çalışma alanları kurulmaz; ilk çalışma alanını `docflow_core.admin` açar.
+  migrate:
+    <<: *logging
+    command: [python, -m, docflow_core.migrate, upgrade]
+    environment: !override
+      DOCFLOW_MIGRATION_DATABASE_URL: postgresql://docflow_owner:${DOCFLOW_OWNER_PASSWORD:?}@postgres:5432/docflow
+
+  api:
+    <<: *logging
+    ports: !reset []
+    networks: !override [backend, front]
+    environment:
+      DOCFLOW_COOKIE_SECURE: "true"
+
+  web:
+    <<: *logging
+    ports: !reset []
+    networks: !override [front]
+    environment:
+      DOCFLOW_TRUSTED_PROXIES: "1"
+
+  webhooks:
+    <<: *logging
+    environment:
+      DOCFLOW_PUBLIC_API_URL: https://${DOCFLOW_DOMAIN:?}
+
+  db-roles: *logging
+  storage-init: *logging
+  worker: *logging
+  model: *logging
+  dispatcher: *logging
+  cleaner: *logging
+  monitor: *logging
+
+networks:
+  edge:
+  front:
+    internal: true
+
+volumes:
+  proxy-data:
+  proxy-config:

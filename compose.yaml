@@ -69,7 +69,7 @@ services:
     command: [sh, -c, "python -m docflow_core.migrate upgrade && python -m docflow_core.seed /contracts/invoice.v1.json"]
     environment:
       DOCFLOW_MIGRATION_DATABASE_URL: postgresql://docflow_owner:${DOCFLOW_OWNER_PASSWORD:?}@postgres:5432/docflow
-      DOCFLOW_DEMO_PASSWORD: ${DOCFLOW_DEMO_PASSWORD:?}
+      DOCFLOW_DEMO_PASSWORD: ${DOCFLOW_DEMO_PASSWORD:-}
     volumes: ["./packages/contracts/schemas:/contracts:ro"]
     networks: [backend]
     depends_on:
