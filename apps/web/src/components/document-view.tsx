@@ -15,6 +15,7 @@ import { tr } from "@/messages/tr";
 import { ChangeHistory } from "./change-history";
 import { DeleteDocument } from "./delete-document";
 import { FieldPanel } from "./field-panel";
+import { useFiling } from "./filing";
 import { Notice } from "./notice";
 import { PageViewer } from "./page-viewer";
 import { ReviewBar } from "./review-bar";
@@ -43,6 +44,7 @@ async function load(id: string, signal: AbortSignal): Promise<Loaded> {
 }
 
 export function DocumentView({ id }: { id: string }) {
+  const { open } = useFiling();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [round, setRound] = useState(0);
@@ -53,13 +55,16 @@ export function DocumentView({ id }: { id: string }) {
       (value) => {
         setFailure(null);
         setLoaded(value);
+        open(value.document.flow_id);
       },
       (error: unknown) => {
         if (!controller.signal.aborted && !handleSignedOut(error)) setFailure(error);
       },
     );
     return () => controller.abort();
-  }, [id, round]);
+  }, [id, round, open]);
+
+  useEffect(() => () => open(null), [open]);
 
   const working = loaded !== null && isWorking(loaded.document);
   useEffect(() => {
@@ -71,7 +76,7 @@ export function DocumentView({ id }: { id: string }) {
   const gone = failure instanceof ApiFailure && [404, 410].includes(failure.status);
   return (
     <main className="document">
-      <nav>
+      <nav className="back">
         <Link href="/">← {tr.actions.backToList}</Link>
       </nav>
       {failure !== null && (

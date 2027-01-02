@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 
 import { tr } from "@/messages/tr";
 
+import "@fontsource-variable/rethink-sans";
+
 import "./globals.css";
 
 export const metadata: Metadata = { title: tr.product, robots: { index: false } };

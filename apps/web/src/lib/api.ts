@@ -191,11 +191,12 @@ export const api = {
       body: JSON.stringify(update),
     }),
   documents: (
-    query: { status: DocumentStatus | null; limit: number; cursor?: string },
+    query: { status: DocumentStatus | null; flowId: string | null; limit: number; cursor?: string },
     signal?: AbortSignal,
   ) => {
     const search = new URLSearchParams({ limit: String(query.limit) });
     if (query.status) search.set("status", query.status);
+    if (query.flowId) search.set("flow_id", query.flowId);
     if (query.cursor) search.set("cursor", query.cursor);
     return request<Page<DocumentRecord>>(`/v1/documents?${search}`, { signal });
   },
