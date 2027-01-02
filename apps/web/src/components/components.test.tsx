@@ -883,6 +883,7 @@ const hook = {
   url: "https://alici.example/olay",
   subscribed_events: ["document.approved"],
   enabled: true,
+  previous_secret_expires_at: null,
   created_at: "2027-01-01T00:00:00Z",
 };
 const delivery = (id: string, update: object) => ({
@@ -950,6 +951,25 @@ test("teslimatlar nedeniyle gösterilir; hedef onaydan sonra kaldırılır", asy
   routes["DELETE /v1/webhooks/w1"] = () => new Response(null, { status: 204 });
   await press(tr.webhooks.removeConfirm);
   expect(await screen.findByText(tr.webhooks.removed(hook.url))).toBeTruthy();
+});
+
+test("imza anahtarı yenilenir; sızan anahtar hemen bırakılabilir", async () => {
+  showWebhooks();
+  const renewed = { ...hook, previous_secret_expires_at: "2099-01-02T00:00:00Z" };
+  routes["POST /v1/webhooks/w1/secret"] = () => json({ webhook: renewed, secret: "whsec_yeni" }, 201);
+  await press(tr.webhooks.rotateOf(hook.url));
+  expect(calls.some(({ key }) => key.startsWith("POST"))).toBe(false);
+  routes["GET /v1/webhooks"] = () => json({ items: [renewed], next_cursor: null });
+  await press(tr.webhooks.rotateConfirm);
+  const shown = await screen.findByLabelText<HTMLInputElement>(tr.webhooks.secretOf(hook.url));
+  expect(shown.value).toBe("whsec_yeni");
+  expect(body("POST /v1/webhooks/w1/secret")).toEqual({ keep_previous: true });
+  expect(await screen.findByText(/^Eski anahtar .* kadar geçerli$/)).toBeTruthy();
+  await press(tr.webhooks.rotateOf(hook.url));
+  await userEvent.click(screen.getByRole("checkbox", { name: tr.webhooks.keepPrevious }));
+  await press(tr.webhooks.rotateConfirm);
+  await screen.findByLabelText(tr.webhooks.secretOf(hook.url));
+  expect(body("POST /v1/webhooks/w1/secret")).toEqual({ keep_previous: false });
 });
 
 test("inceleyen webhook'ları göremez", async () => {

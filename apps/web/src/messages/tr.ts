@@ -302,6 +302,15 @@ export const tr = {
     secretHint: "Anahtarı şimdi kopyalayın, bir daha gösterilmez. Programınız bildirimin gerçekten buradan geldiğini bununla doğrular.",
     remove: "Kaldır",
     removeOf: (url: string) => `Kaldır: ${url}`,
+    rotate: "Anahtarı yenile",
+    rotateOf: (url: string) => `Anahtarı yenile: ${url}`,
+    rotateWarning: (url: string) =>
+      `${url} için yeni imza anahtarı üretilsin mi? Yeni anahtarı programınıza tanımlamanız gerekir.`,
+    keepPrevious: "Eski anahtar 24 saat daha imzalasın",
+    keepPreviousHint:
+      "Bu sürede her bildirim iki imza taşır ve programınız kesinti olmadan geçer. Eski anahtar sızdıysa işareti kaldırın; hemen bırakılır.",
+    rotateConfirm: "Yeni anahtar üret",
+    previousUntil: (time: string) => `Eski anahtar ${time} anına kadar geçerli`,
     removeWarning: (url: string) => `${url} kaldırılsın mı? Bekleyen bildirimler gönderilmez, teslimat geçmişi silinir.`,
     removeConfirm: "Hedefi kaldır",
     cancel: "Vazgeç",

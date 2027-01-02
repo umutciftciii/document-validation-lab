@@ -43,6 +43,7 @@ class Delivery:
     attempt: int
     url: str
     secret_ciphertext: bytes
+    previous_secret_ciphertext: bytes | None
     type: str
     created_at: datetime
     flow_id: UUID
@@ -57,11 +58,13 @@ def deliver(settings: WebhookSettings, box: SecretBox, tenant_id: UUID, delivery
     if delivery is None:
         return
     body = payload(delivery, settings.public_api_url)
+    sealed = (delivery.secret_ciphertext, delivery.previous_secret_ciphertext)
+    secrets = [box.open(secret) for secret in sealed if secret is not None]
     headers = {
         "Content-Type": "application/json",
         "User-Agent": "DocFlow-Webhook/1",
         "X-DocFlow-Event-Id": str(delivery.event_id),
-        **signature(body, box.open(delivery.secret_ciphertext), int(time.time())),
+        **signature(body, secrets, int(time.time())),
     }
     result = post(delivery.url, body, headers, private_hosts=settings.allowed_private_hosts)
     with psycopg.connect(url, autocommit=True, connect_timeout=5) as connection:
@@ -94,7 +97,9 @@ def claim(connection: Connection, tenant_id: UUID, delivery_id: UUID) -> Deliver
             connection.cursor(row_factory=class_row(Delivery))
             .execute(
                 "SELECT d.id, d.tenant_id, d.endpoint_id, d.event_id, d.attempt, w.url,"
-                " w.secret_ciphertext, e.type, e.created_at, o.flow_id, e.document_id, e.job_id"
+                " w.secret_ciphertext, CASE WHEN w.previous_secret_expires_at > now()"
+                " THEN w.previous_secret_ciphertext END AS previous_secret_ciphertext,"
+                " e.type, e.created_at, o.flow_id, e.document_id, e.job_id"
                 " FROM webhook_delivery d JOIN webhook_endpoint w ON w.id = d.endpoint_id"
                 " JOIN webhook_event e ON e.id = d.event_id"
                 " JOIN document o ON o.id = e.document_id WHERE d.id = %s",
@@ -121,10 +126,14 @@ def payload(delivery: Delivery, api_url: str) -> bytes:
     return json.dumps(body, separators=(",", ":")).encode()
 
 
-def signature(body: bytes, secret: str, timestamp: int) -> dict[str, str]:
+def signature(body: bytes, secrets: list[str], timestamp: int) -> dict[str, str]:
+    """Anahtar yenilenirken iki imza virgülle ayrılır; alıcı birinin tutmasını yeterli sayar."""
     signed = f"{timestamp}.".encode() + body
-    digest = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
-    return {"X-DocFlow-Timestamp": str(timestamp), "X-DocFlow-Signature": f"v1={digest}"}
+    digests = [hmac.new(key.encode(), signed, hashlib.sha256).hexdigest() for key in secrets]
+    return {
+        "X-DocFlow-Timestamp": str(timestamp),
+        "X-DocFlow-Signature": ",".join(f"v1={digest}" for digest in digests),
+    }
 
 
 def outcome(result: Result, attempt: int) -> str:
