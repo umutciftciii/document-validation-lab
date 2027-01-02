@@ -10,6 +10,7 @@ import { timestamp } from "@/lib/format";
 import { documentTypeLabel } from "@/messages/schema-labels";
 import { tr } from "@/messages/tr";
 
+import { useFiling } from "./filing";
 import { Notice } from "./notice";
 import { handleSignedOut, useSession } from "./session";
 import { StatusBadge, isWorking } from "./status-badge";
@@ -20,6 +21,7 @@ const MAX_PAGE = 100;
 const REFRESH_MS = 2000;
 
 interface Listing {
+  flowId: string | null;
   status: DocumentStatus | null;
   items: DocumentRecord[];
   cursor: string | null;
@@ -28,7 +30,7 @@ interface Listing {
 /** Yenilenen baş kısmı, daha önce yüklenmiş eski belgelerle birleştirir. */
 export function merge(fresh: Listing, old: Listing | null): Listing {
   const last = fresh.items.at(-1);
-  if (old === null || old.status !== fresh.status || fresh.cursor === null || last === undefined) {
+  if (old === null || old.status !== fresh.status || old.flowId !== fresh.flowId || fresh.cursor === null || last === undefined) {
     return fresh;
   }
   const position = old.items.findIndex(({ id }) => id === last.id);
@@ -38,6 +40,7 @@ export function merge(fresh: Listing, old: Listing | null): Listing {
 
 export function DocumentList() {
   const session = useSession();
+  const { flows, flowId } = useFiling();
   const [status, setStatus] = useState<DocumentStatus | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -45,19 +48,19 @@ export function DocumentList() {
 
   useEffect(() => {
     const controller = new AbortController();
-    api.documents({ status, limit: refresh.limit }, controller.signal).then(
+    api.documents({ status, flowId, limit: refresh.limit }, controller.signal).then(
       ({ items, next_cursor }) => {
         setFailure(null);
-        setListing((old) => merge({ status, items, cursor: next_cursor }, old));
+        setListing((old) => merge({ status, flowId, items, cursor: next_cursor }, old));
       },
       (error: unknown) => {
         if (!controller.signal.aborted && !handleSignedOut(error)) setFailure(failureMessage(error));
       },
     );
     return () => controller.abort();
-  }, [status, refresh]);
+  }, [status, flowId, refresh]);
 
-  const shown = listing?.status === status ? listing : null;
+  const shown = listing?.status === status && listing.flowId === flowId ? listing : null;
   const count = shown?.items.length ?? 0;
   const working = shown?.items.some(isWorking) ?? false;
 
@@ -75,10 +78,10 @@ export function DocumentList() {
 
   async function more(current: Listing, cursor: string) {
     try {
-      const page = await api.documents({ status, limit: PAGE, cursor });
+      const page = await api.documents({ status, flowId, limit: PAGE, cursor });
       setListing((old) =>
         // Bu arada filtre veya liste değiştiyse gelen sayfa artık buraya ait değildir.
-        old?.cursor === cursor && old.status === current.status
+        old?.cursor === cursor && old.status === current.status && old.flowId === current.flowId
           ? { ...old, items: [...old.items, ...page.items], cursor: page.next_cursor }
           : old,
       );
@@ -91,7 +94,7 @@ export function DocumentList() {
   return (
     <main className="content">
       <div className="heading">
-        <h1>{tr.documents.title}</h1>
+        <h1>{flows.find(({ id }) => id === flowId)?.name ?? tr.documents.title}</h1>
         <label>
           {tr.documents.filter}
           <select
@@ -107,7 +110,7 @@ export function DocumentList() {
           </select>
         </label>
       </div>
-      {canUpload && <UploadPanel onUploaded={reload} />}
+      {canUpload && <UploadPanel folder={flowId} onUploaded={reload} />}
       {failure !== null && (
         <Notice kind="error" onRetry={reload}>
           {failure}
@@ -116,8 +119,8 @@ export function DocumentList() {
       {shown === null && failure === null && <p role="status">{tr.documents.loading}</p>}
       {shown !== null && count === 0 && (
         <div className="empty">
-          <strong>{status === null ? tr.documents.empty : tr.documents.emptyFilter}</strong>
-          {status === null && <p>{canUpload ? tr.documents.emptyHint : tr.documents.emptyViewer}</p>}
+          <strong>{status === null && flowId === null ? tr.documents.empty : tr.documents.emptyFilter}</strong>
+          {status === null && flowId === null && <p>{canUpload ? tr.documents.emptyHint : tr.documents.emptyViewer}</p>}
         </div>
       )}
       {shown !== null && count > 0 && (
@@ -136,7 +139,7 @@ export function DocumentList() {
 
 function DocumentTable({ items }: { items: DocumentRecord[] }) {
   return (
-    <table className="documents">
+    <table className="documents card">
       <thead>
         <tr>
           <th scope="col">{tr.documents.name}</th>

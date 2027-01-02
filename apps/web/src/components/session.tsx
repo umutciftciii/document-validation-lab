@@ -1,13 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { ApiFailure, api, failureMessage } from "@/lib/api";
 import type { Session } from "@/lib/contract";
-import { goTo, goToLogin } from "@/lib/navigation";
-import { tr } from "@/messages/tr";
-
+import { goToLogin } from "@/lib/navigation";
 import { Notice } from "./notice";
 
 const SessionContext = createContext<Session | null>(null);
@@ -63,49 +60,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <SessionContext.Provider value={session}>
       <ReplaceContext.Provider value={setSession}>
-        <Header session={session} />
         {children}
       </ReplaceContext.Provider>
     </SessionContext.Provider>
-  );
-}
-
-function Header({ session }: { session: Session }) {
-  const [failure, setFailure] = useState<string | null>(null);
-
-  async function signOut() {
-    try {
-      await api.logout(session.csrf_token);
-      goTo("/giris");
-    } catch (error) {
-      if (!handleSignedOut(error)) setFailure(failureMessage(error));
-    }
-  }
-
-  return (
-    <header className="bar">
-      <Link href="/" className="brand">
-        {tr.product}
-      </Link>
-      <span className="tenant">{session.tenant.name}</span>
-      <span className="user">
-        {session.user.email} · {tr.role[session.role]}
-      </span>
-      <Link href="/hesap">{tr.account.title}</Link>
-      {(session.role === "owner" || session.role === "admin") && (
-        <>
-          <Link href="/uyeler">{tr.members.title}</Link>
-          <Link href="/api-anahtarlari">{tr.apiKeys.title}</Link>
-        </>
-      )}
-      {(session.role === "owner" || session.role === "admin" || session.role === "developer") && (
-        <Link href="/webhooklar">{tr.webhooks.title}</Link>
-      )}
-      <Link href="/ayarlar">{tr.settings.title}</Link>
-      {failure !== null && <span role="alert">{failure}</span>}
-      <button type="button" className="quiet" onClick={signOut}>
-        {tr.actions.signOut}
-      </button>
-    </header>
   );
 }

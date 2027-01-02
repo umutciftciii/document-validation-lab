@@ -27,7 +27,14 @@ export const tr = {
     backToList: "Belgeler",
     downloadJson: "JSON indir",
   },
+  shell: {
+    menu: "Ana menü",
+    folders: "Dosyalar",
+    sections: "Ayar bölümleri",
+  },
   login: {
+    title: "Giriş yapın",
+    slogan: "Evrakınızı yükleyin, bilgiler yerinden okunsun.",
     email: "E-posta",
     password: "Parola",
     tenant: "Çalışma alanı",
@@ -37,6 +44,7 @@ export const tr = {
   },
   documents: {
     title: "Belgeler",
+    everything: "Bütün belgeler",
     loading: "Belgeler yükleniyor…",
     filter: "Durum",
     all: "Tümü",
@@ -47,10 +55,11 @@ export const tr = {
     empty: "Henüz belge yok",
     emptyHint: "Bir PDF, JPEG, PNG veya e-Fatura XML'i yükleyin; alanları birkaç saniye içinde burada görünür.",
     emptyViewer: "Yüklenen belgeler burada görünür.",
-    emptyFilter: "Bu durumda belge yok.",
+    emptyFilter: "Bu seçimde belge yok.",
   },
   settings: {
     title: "Ayarlar",
+    section: "Çalışma alanı",
     taxIds: "Kendi vergi numaralarınız",
     taxIdsHint:
       "Her satıra bir VKN veya TCKN yazın. Gelen faturada satıcı olarak bu numaralardan biri okunursa belge işaretlenir. Yalnızca sonra yüklenen belgeler etkilenir.",

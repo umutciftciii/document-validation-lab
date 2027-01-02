@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -16,13 +16,16 @@ import { DocumentView } from "./document-view";
 import { FlowSettings } from "./flow-settings";
 import { LoginForm } from "./login-form";
 import { Members } from "./members";
+import { FilingProvider } from "./filing";
 import { SessionProvider } from "./session";
+import { Shell } from "./shell";
 import { SettingsForm } from "./settings-form";
 import { TokenForm } from "./token-form";
 import { Webhooks } from "./webhooks";
 
 const push = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+let path = "/";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => path }));
 
 type Answer = (init: RequestInit | undefined, url: string) => Response;
 const json = (body: unknown, status = 200, headers = {}) => Response.json(body, { status, headers });
@@ -70,6 +73,7 @@ let calls: { key: string; init: RequestInit | undefined }[];
 beforeEach(() => {
   calls = [];
   push.mockReset();
+  path = "/";
   routes = {
     "GET /v1/auth/me": () => json(session),
     "GET /v1/flows": () => json({ items: [flow], next_cursor: null }),
@@ -454,9 +458,63 @@ test("izleyici yükleme yapamaz", async () => {
   expect(document.querySelector("input[type=file]")).toBeNull();
 });
 
+function showShell(role: Session["role"] = "owner") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  render(
+    <SessionProvider>
+      <FilingProvider>
+        <Shell>{path === "/" && <DocumentList />}</Shell>
+      </FilingProvider>
+    </SessionProvider>,
+  );
+}
+
+test("dosya sekmesi listeyi süzer ve yükleme o dosyaya gider", async () => {
+  const urls: string[] = [];
+  routes["GET /v1/flows"] = () =>
+    json({ items: [{ ...flow, id: "f2", name: "İrsaliyeler" }, flow], next_cursor: null });
+  routes["GET /v1/documents"] = (_, url) => {
+    urls.push(url);
+    return json({ items: [], next_cursor: null });
+  };
+  showShell();
+  const tabs = within(await screen.findByRole("navigation", { name: tr.shell.folders }));
+  const tab = await tabs.findByRole("link", { name: "İrsaliyeler" });
+  await screen.findByText(tr.documents.empty);
+  expect(screen.getByRole("combobox", { name: tr.upload.flow })).toBeTruthy();
+  fireEvent.click(tab);
+  expect(await screen.findByRole("heading", { name: "İrsaliyeler" })).toBeTruthy();
+  await screen.findByText(tr.documents.emptyFilter);
+  expect(urls.at(-1)).toContain("flow_id=f2");
+  expect(tab.getAttribute("aria-current")).toBe("true");
+  expect(screen.queryByRole("combobox", { name: tr.upload.flow })).toBeNull();
+
+  let sent: FormDataEntryValue | null = null;
+  routes["POST /v1/documents"] = (init) => {
+    sent = (init?.body as FormData).get("flow_id");
+    return json({ document_id: "d9", job_id: "j", status: "queued" }, 202);
+  };
+  const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+  await userEvent.upload(input, file("irsaliye.pdf"));
+  await screen.findByText(tr.upload.uploaded(1));
+  expect(sent).toBe("f2");
+});
+
+test("ayar bölümleri role göre görünür", async () => {
+  path = "/hesap";
+  showShell("reviewer");
+  const sections = within(await screen.findByRole("navigation", { name: tr.shell.sections }));
+  expect(sections.getAllByRole("link").map(({ textContent }) => textContent)).toEqual([
+    tr.settings.section,
+    tr.account.title,
+  ]);
+  expect(sections.getByRole("link", { current: "page" }).textContent).toBe(tr.account.title);
+});
+
 test("yenileme, sonradan yüklenen eski belgeleri korur", () => {
   const listing = (ids: string[], cursor: string | null) => ({
     status: null,
+    flowId: null,
     items: ids.map((id) => record(id)),
     cursor,
   });

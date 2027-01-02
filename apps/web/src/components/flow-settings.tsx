@@ -7,6 +7,7 @@ import type { Flow, SchemaVersion } from "@/lib/contract";
 import { documentTypeLabel } from "@/messages/schema-labels";
 import { tr } from "@/messages/tr";
 
+import { useFiling } from "./filing";
 import { Notice } from "./notice";
 import { handleSignedOut, useSession } from "./session";
 
@@ -35,6 +36,7 @@ function explain(error: unknown): string {
 
 export function FlowSettings() {
   const session = useSession();
+  const { reload } = useFiling();
   const editable = session.role === "owner" || session.role === "admin";
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   /** Açık form: bir Flow'un kimliği veya yenisi için "new". */
@@ -65,6 +67,7 @@ export function FlowSettings() {
     setFailure(null);
     try {
       const flow = await request();
+      reload();
       setLoaded((value) => {
         if (value === null) return value;
         const known = value.flows.some(({ id }) => id === flow.id);
