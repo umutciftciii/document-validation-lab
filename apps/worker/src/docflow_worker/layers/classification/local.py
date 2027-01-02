@@ -1,14 +1,14 @@
 """Yerel sınıflandırıcı: basılı başlık ile modelin yanıtı çelişmiyorsa türü söyler.
 
-Fatura olmayan belgeden alan çıkarılmaz; bu yüzden yanlış "other" da yanlış "invoice" kadar
-pahalıdır. İkisi çelişirse karar verilmez ve belge kişiye kalır.
+"other" sayılan belgeden alan çıkarılmaz. Faturayı yanlışlıkla reddetmek en pahalı hata olduğu için
+bunu yalnızca ikisi birlikte söyleyebilir. Karar verilemeyen belge işlenir, türünü kişi denetler.
 """
 
 from __future__ import annotations
 
 from docflow_contracts.types import Classification, DocumentText
 
-from docflow_worker.layers.classification.invoice import PROFORMA, says_proforma
+from docflow_worker.layers.classification.invoice import PROFORMA, coded, says_proforma
 from docflow_worker.layers.classification.page import lines
 from docflow_worker.layers.classification.title import title_type
 from docflow_worker.model_service import AnswerInvalid, ModelService
@@ -25,7 +25,7 @@ SECONDS = 120  # yanıt yaklaşık 5 sn sürer; gerisi model başka belgeyle me�
 
 
 class LocalClassifier:
-    version = "title-nuextract3-q4-1"
+    version = "title-nuextract3-q4-2"
     types = frozenset({"invoice"})
 
     def __init__(self, url: str, seconds: float = SECONDS) -> None:
@@ -34,9 +34,7 @@ class LocalClassifier:
     def classify(self, text: DocumentText) -> Classification:
         if text.is_empty:
             return Classification(document_type=None)
-        document = page_text(text)
-        said = judged(self.ask(document), document)
-        return Classification(document_type=agreed(title_type(text), said))
+        return Classification(document_type=decided(text, self.ask(page_text(text))))
 
     def ask(self, document: str) -> str | None:
         try:
@@ -52,18 +50,25 @@ def page_text(text: DocumentText) -> str:
     return "\n".join("    ".join(piece.text for piece in row) for row in rows)
 
 
-def judged(answer: str | None, document: str) -> str | None:
+def decided(text: DocumentText, answer: str | None) -> str | None:
+    printed = "invoice" if coded(text) else title_type(text)
+    if answer == PROFORMA and not says_proforma(page_text(text)):
+        # Modelin yanıtının dayanağı belgede yok; fatura başlığını da yanlışlamaz.
+        return "invoice" if printed == "invoice" else None
+    return agreed(printed, judged(answer))
+
+
+def judged(answer: str | None) -> str | None:
     """Model listede olmayan bir ad da verebilir ("packing slip"); o da fatura değildir."""
     if not answer:
         return None
-    # Proforma, belgede öyle yazdığı için proformadır; yazmıyorsa model yalnızca faturayı görmüştür.
-    if answer == "invoice" or (answer == PROFORMA and not says_proforma(document)):
+    if answer == "invoice":
         return "invoice"
-    if "invoice" in answer and answer != PROFORMA:
-        return None
-    return "other"
+    return None if "invoice" in answer and answer != PROFORMA else "other"
 
 
 def agreed(title: str | None, model: str | None) -> str | None:
-    """Başlık bulunamazsa model yeter; model yanıt veremezse karar yoktur."""
-    return model if title in (None, model) else None
+    """Başlık bulunamazsa model "fatura" diyebilir ama belgeyi tek başına reddedemez."""
+    if title is None:
+        return "invoice" if model == "invoice" else None
+    return title if title == model else None

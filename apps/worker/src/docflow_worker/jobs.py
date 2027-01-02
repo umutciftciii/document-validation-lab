@@ -49,7 +49,9 @@ class Job:
 
 @dataclass(frozen=True)
 class Outcome:
-    page_count: int
+    """`page_count` sayfası olmayan dosyada (XML) None'dır."""
+
+    page_count: int | None
     document_type: str
     schema_id: UUID
     result: ValidatedExtraction
@@ -168,7 +170,7 @@ def _write_result(connection: Connection, job: Job, outcome: Outcome) -> None:
         [
             job.tenant_id,
             job.document_id,
-            outcome.page_count,
+            outcome.page_count or 0,
             outcome.versions["ocr"],
             outcome.versions["extractor"],
         ],

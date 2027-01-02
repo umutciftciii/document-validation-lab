@@ -61,6 +61,26 @@ class ExtractorAdapter(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class StructuredReading:
+    """`document_type` dosyanın kendi bildirimidir; tanınmayan tür "other"dır ve alanı okunmaz."""
+
+    document_type: str
+    extraction: Extraction
+
+
+class StructuredSourceAdapter(Protocol):
+    """Alanları adıyla taşıyan dosya (ör. e-Fatura XML'i): OCR, sınıflandırma ve model çalışmaz.
+
+    `types`: adıyla tanıdığı türler; ötekilerin hepsi "other"dır.
+    """
+
+    version: str
+    types: frozenset[str]
+
+    def read(self, file: BinaryIO, schema: DocumentSchema) -> StructuredReading: ...
+
+
 class Validator(Protocol):
     version: str
 

@@ -12,6 +12,8 @@ const ZOOMS = [100, 150, 200, 300];
 interface PageViewerProps {
   documentId: string;
   pageCount: number;
+  /** Alanları adıyla taşıyan dosya: sayfası yoktur. */
+  xml: boolean;
   page: number;
   onPage: (page: number) => void;
   cells: Cell[];
@@ -23,7 +25,7 @@ interface PageViewerProps {
 const percent = (value: number) => `${value * 100}%`;
 
 export function PageViewer(props: PageViewerProps) {
-  const { documentId, pageCount, page, onPage, cells, schema, selected, onSelect } = props;
+  const { documentId, pageCount, xml, page, onPage, cells, schema, selected, onSelect } = props;
   const [zoom, setZoom] = useState(0);
   const [failedPage, setFailedPage] = useState<number | null>(null);
   const marked = useRef<HTMLButtonElement>(null);
@@ -32,6 +34,24 @@ export function PageViewer(props: PageViewerProps) {
     marked.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [selected, page, zoom]);
 
+  if (pageCount === 0 && xml) {
+    const excerpt = cells.find(({ path }) => path === selected)?.field.evidence?.excerpt;
+    return (
+      <section className="viewer" aria-label={tr.document.xml}>
+        <h2>{tr.document.xml}</h2>
+        <p>{tr.document.xmlHint}</p>
+        <p aria-live="polite">
+          {excerpt ? (
+            <>
+              {tr.document.xmlPlace}: <code>{excerpt}</code>
+            </>
+          ) : (
+            tr.document.xmlSelect
+          )}
+        </p>
+      </section>
+    );
+  }
   if (pageCount === 0) return <section className="viewer">{tr.document.noPages}</section>;
   const boxes = cells.flatMap(({ path, field }) => {
     const box = field.evidence?.page === page ? field.evidence.bbox : null;

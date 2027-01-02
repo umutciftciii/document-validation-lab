@@ -11,8 +11,13 @@ from typing import Any
 from tests.exam.documents import FOREIGN_MANIFEST, MIME, ROOT, checked, turkish
 
 INVOICE = "fatura"
-ANSWERS = {"tur": "cevaplar.json", "tur-sinav": "cevaplar-sinav.json"}
-INVOICES = ("turkce", "turkce-2")  # tests/exam; hepsi fatura
+ANSWERS = {
+    "tur": "cevaplar.json",
+    "tur-sinav": "cevaplar-sinav.json",
+    "tur-sinav-2": "cevaplar-sinav-2.json",
+    "tur-sinav-3": "cevaplar-sinav-3.json",
+}
+INVOICES = ("turkce", "turkce-2", "turkce-3", "turkce-4", "turkce-5")  # tests/exam; hepsi fatura
 FOREIGN = "yabanci"
 SETS = (*ANSWERS, *INVOICES, FOREIGN)
 # Birden çok faturanın tek dosyası ölçülmez: ürün bir dosyayı tek belge sayar.
@@ -57,7 +62,7 @@ def typed(name: str) -> Iterator[TypedDocument]:
             yield TypedDocument(
                 item["file"],
                 item["kind"],
-                item["quality"] or "metin katmanı",
+                "yan " * ("turned" in item) + (item["quality"] or "metin katmanı"),
                 checked(ROOT / name / item["file"], item["sha256"]),
                 MIME[item["file"].rpartition(".")[2]],
                 item["pages"],

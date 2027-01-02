@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 from collections.abc import Iterator
+from random import Random
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -21,8 +22,10 @@ from docflow_worker.dispatcher import ACTOR
 from docflow_worker.layers.extraction.mock import MockExtractor
 from PIL import Image
 
+from tests.exam.ubl import invoice_xml
 from tests.ocr_benchmark.score import was_read
 from tests.samples.generate import MIME, Sample, generate
+from tests.samples.invoices import Scenario, make_invoice
 from tests.samples.others import make_waybill
 
 from .client import CONTRACTS, PDF, SPEC, A, B, Client, assert_matches_contract, code
@@ -260,6 +263,75 @@ def test_other_document_type_is_not_extracted(client: Client, admin: Admin) -> N
         "REVIEW_REQUIRED_BY_POLICY",
         "UNSUPPORTED_DOCUMENT_TYPE",
     ]
+
+
+def e_invoice() -> tuple[dict[str, Any], bytes]:
+    rng = Random(7)  # noqa: S311
+    invoice = make_invoice(rng, Scenario("tevkifat", lines=2, withholding="5/10"), "tr")
+    xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + invoice_xml(rng, invoice)
+    assert invoice.issue_date is not None
+    return {
+        "supplier_name": invoice.supplier_name,
+        "supplier_tax_id": invoice.supplier_tax_id,
+        "invoice_number": invoice.number,
+        "issue_date": invoice.issue_date.isoformat(),
+        "currency": "TRY",
+        "subtotal": str(invoice.subtotal),
+        "tax_total": str(invoice.tax_total),
+        "total": str(invoice.total),
+        "withholding_total": str(invoice.withholding),
+        "payable_total": str(invoice.payable),
+    }, xml.encode()
+
+
+def test_e_invoice_xml_is_read_without_a_model(client: Client, admin: Admin) -> None:
+    """Değerler dosyadandır: mock çıkarıcı bilmediği belgede hepsini boş bırakırdı."""
+    expected_fields, content = e_invoice()
+    document = upload(client, content, "text/xml")
+    body = finished(client, document)
+    assert (body["status"], body["document_type"]) == ("needs_review", "invoice")
+    assert (body["mime_type"], body["page_count"]) == ("application/xml", None)
+    response = get(client, document, "result")
+    assert_matches_contract(response, SPEC["paths"]["/v1/documents/{document_id}/result"]["get"])
+    result = response.json()
+    assert {name: cell["value"] for name, cell in result["fields"].items()} == expected_fields
+    assert {cell["evidence"]["source"] for cell in result["fields"].values()} == {"structured"}
+    assert len(result["tables"]["line_items"]) == 2
+    assert result["reasons"] == ["REVIEW_REQUIRED_BY_POLICY"]
+    row = job_row(admin, document)
+    assert row["versions"] == {
+        "ocr": "none",
+        "classifier": "ubl-tr-1",
+        "extractor": "ubl-tr-1",
+        "validator": "rules-4",
+    }
+    assert set(row["stage_ms"]) == {"preprocessing", "extracting", "validating"}
+    used = admin.execute(
+        "SELECT pages, ocr_backend FROM usage_event WHERE document_id = %s", [document]
+    ).fetchone()
+    assert used == (0, "none")
+    # Başka çalışma alanı XML'in de sonucunu göremez; sayfa görüntüsü yoktur.
+    other = client.call("GET", f"/v1/documents/{document}/result", client.session(B))
+    assert code(other) == (404, "NOT_FOUND")
+    assert get(client, document, "pages/1").status_code == 409
+
+
+def test_xml_that_is_not_an_invoice(client: Client, admin: Admin) -> None:
+    _, content = e_invoice()
+    waybill = content.replace(b"xsd:Invoice-2", b"xsd:DespatchAdvice-2")
+    document = upload(client, waybill, "application/xml")
+    assert finished(client, document)["document_type"] == "other"
+    assert extraction(admin, document)[0] == [
+        "REVIEW_REQUIRED_BY_POLICY",
+        "UNSUPPORTED_DOCUMENT_TYPE",
+    ]
+    for bad, reason in (
+        (b"<?xml version='1.0'?><html/>", "DOCUMENT_UNSUPPORTED"),
+        (b"<?xml version='1.0'?><!DOCTYPE a [<!ENTITY b 'c'>]><a>&b;</a>", "DOCUMENT_REJECTED"),
+    ):
+        document = upload(client, bad, "application/xml")
+        body = finished(client, document)
+        assert (body["status"], body["latest_job"]["error_code"]) == ("failed", reason)
 
 
 def test_our_own_number_as_supplier_is_marked(client: Client, admin: Admin) -> None:

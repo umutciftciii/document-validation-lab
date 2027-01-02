@@ -560,7 +560,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: PDF, JPEG veya PNG. En fazla 15 MB ve 10 sayfa.
+                  description: PDF, JPEG, PNG veya e-Fatura XML'i (UBL-TR). En fazla 15 MB; PDF en fazla 10 sayfa.
                 flow_id: {type: string, format: uuid}
       responses:
         '202':
@@ -1686,9 +1686,13 @@ components:
         id: {type: string, format: uuid}
         flow_id: {type: string, format: uuid}
         filename: {type: string}
-        mime_type: {type: string, enum: [application/pdf, image/jpeg, image/png]}
+        mime_type: {type: string, enum: [application/pdf, image/jpeg, image/png, application/xml]}
         byte_size: {type: integer, minimum: 1, maximum: 15728640}
-        page_count: {type: [integer, 'null'], minimum: 1, maximum: 10}
+        page_count:
+          type: [integer, 'null']
+          description: İşlenmeden önce null. Sayfası olmayan XML dosyasında hep null kalır.
+          minimum: 1
+          maximum: 10
         status: {$ref: '#/components/schemas/DocumentStatus'}
         document_type: {type: [string, 'null'], description: Sınıflandırmadan önce null}
         revision: {type: [integer, 'null'], minimum: 1, description: Sonuç yoksa null}
@@ -1713,7 +1717,7 @@ components:
       items: {type: number, minimum: 0, maximum: 1}
     EvidenceSource:
       type: string
-      description: Değerin nereden geldiği. `structured` ileride XML gibi kaynaklar içindir.
+      description: Değerin nereden geldiği. `structured` e-Fatura XML'i gibi, alanı adıyla taşıyan dosyadır; sayfası ve konumu yoktur, `excerpt` dosyadaki yerini söyler.
       enum: [text_layer, ocr, qr_code, structured, manual]
     Evidence:
       type: object

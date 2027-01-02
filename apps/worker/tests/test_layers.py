@@ -74,7 +74,7 @@ def test_layers_know_only_the_contracts() -> None:
     # Güvenilmeyen dosyayı açmanın ve modele sormanın ortak yolu; katman bilgisi taşımaz.
     shared = ("errors", "inspect_file", "isolation", "model_service", "sandbox")
     isolation = [f"docflow_worker.{name}" for name in shared]
-    assert packages == {"ocr", "classification", "extraction"}
+    assert packages == {"ocr", "classification", "extraction", "structured"}
     for name in packages:
         own = f"docflow_worker.layers.{name}"
         assert violations(LAYERS / name, ("docflow_contracts", own, *isolation)) == []
