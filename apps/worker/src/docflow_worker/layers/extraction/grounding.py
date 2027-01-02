@@ -16,6 +16,7 @@ from docflow_contracts.types import (
     Extraction,
     FieldDefinition,
     FieldValue,
+    ReasonCode,
     TableDefinition,
 )
 
@@ -35,9 +36,10 @@ class Grounded:
     fields: Row
     tables: dict[str, list[Row]]
     lines: dict[str, list[int]] = field(default_factory=dict)
+    reasons: list[ReasonCode] = field(default_factory=list)
 
     def extraction(self) -> Extraction:
-        return Extraction(fields=self.fields, tables=self.tables)
+        return Extraction(fields=self.fields, tables=self.tables, reasons=self.reasons)
 
 
 def empty(answer: object) -> bool:
@@ -74,7 +76,7 @@ def ground_field(answer: object, reading: Reading, item: FieldDefinition) -> Fie
         found = reading.find_currency(answer)
     elif item.type == "string":
         texts = reading.find_text(answer)
-        found = reading.text_value(texts[0][1]) if texts else None
+        found = reading.text_value(texts[0][1], answer) if texts else None
     return found or UNPROVEN
 
 
@@ -110,7 +112,7 @@ def ground_rows(
             near = [place for place in places if abs(place[0] - line) <= 3]
             closest = min(near, key=lambda place: abs(place[0] - line), default=None)
             tokens = without_unit(closest, beside, reading) if closest else []
-            row[name] = reading.text_value(tokens) if tokens else UNPROVEN
+            row[name] = reading.text_value(tokens, given[name]) if tokens else UNPROVEN
             used.update(tokens)
         for column in table.columns:
             if column.name not in given or column.type == "string":

@@ -1531,8 +1531,9 @@ components:
           uniqueItems: true
           description: |
             Çalışma alanının kendi vergi numaraları. Alış faturasında satıcı olarak bunlardan biri
-            çıkarsa sonuç `OWN_TAX_ID_AS_SUPPLIER` nedeniyle işaretlenir. 10 haneli numara VKN,
-            11 haneli numara TCKN olarak denetlenir.
+            çıkarsa sonuç `OWN_TAX_ID_AS_SUPPLIER` nedeniyle işaretlenir. Öbür tarafın
+            numarası belgede açıkça basılıysa satıcı düzeltilir, sonuç `SUPPLIER_CORRECTED` taşır.
+            10 haneli numara VKN, 11 haneli numara TCKN olarak denetlenir.
           items: {type: string, pattern: '^[0-9A-Z]{5,20}$'}
     ApiKey:
       type: object
@@ -1756,6 +1757,7 @@ components:
         - TAX_ID_INVALID
         - QR_MISMATCH
         - OWN_TAX_ID_AS_SUPPLIER
+        - SUPPLIER_CORRECTED
         - UNSUPPORTED_DOCUMENT_TYPE
         - DOCUMENT_TYPE_UNCERTAIN
         - MOCK_EXTRACTOR

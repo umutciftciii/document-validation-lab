@@ -46,6 +46,8 @@ DATES = (
     (re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?[ .-]*([^\W\d]{3,})\.?[ ,-]*(\d{4})\b"), ("dmy",)),
     (re.compile(r"\b([^\W\d]{3,})\.?[ -]*(\d{1,2})(?:st|nd|rd|th)?[ ,-]+(\d{4})\b"), ("mdy",)),
 )
+INITIALS = re.compile(r"[^\W\d_]\.[^\W\d_]\.")
+DOTLESS = str.maketrans("ıI", "iİ")
 WIDE_GAP = 1.4  # satır yüksekliği cinsinden; bundan geniş boşluk yeni sütundur
 
 
@@ -138,7 +140,8 @@ def segments(line: Line) -> list[Line]:
     """Satırın geniş boşluklarla ayrılan parçaları."""
     parts: list[Line] = []
     for token in line:
-        if parts and token.box[0] - parts[-1][-1].box[2] <= WIDE_GAP * token.height:
+        last = parts[-1][-1] if parts else token  # kısa çizginin kendi boyu yanıltır
+        if parts and token.box[0] - last.box[2] <= WIDE_GAP * max(token.height, last.height):
             parts[-1].append(token)
         else:
             parts.append([token])
@@ -208,6 +211,16 @@ def plain(value: Decimal) -> str:
     return f"{sign}{whole.lstrip('0') or '0'}{dot}{fraction}"
 
 
+def ocr_word(word: str, known: Sequence[str]) -> str:
+    """OCR `ı` ile `i`yi karıştırır, `Ş` harfini küçük veya Romence okuyabilir (`A.ş.`, `Ști.`)."""
+    word = word.replace("Ș", "Ş").replace("ș", "ş")
+    if INITIALS.fullmatch(word):
+        word = word.replace("i", "İ").upper()
+    return next(
+        (other for other in known if other.translate(DOTLESS) == word.translate(DOTLESS)), word
+    )
+
+
 class Reading:
     def __init__(self, text: DocumentText) -> None:
         self._sources = {page.number: page.source for page in text.pages}
@@ -272,8 +285,13 @@ class Reading:
     def number_value(self, number: Number) -> FieldValue:
         return self.value(plain(number.value), number.tokens)
 
-    def text_value(self, tokens: Sequence[Token]) -> FieldValue:
-        return self.value(" ".join(token.text for token in tokens), tokens)
+    def text_value(self, tokens: Sequence[Token], answer: object = None) -> FieldValue:
+        """`answer`: OCR'ın karıştırdığı harfler için modelin yazımı; basılı metin kanıtta kalır."""
+        words = [token.text for token in tokens]
+        if self._sources[tokens[0].page] == "ocr":
+            known = str(answer or "").split()
+            words = [ocr_word(word, known) for word in words]
+        return self.value(" ".join(words), tokens)
 
     def find_date(self, answer: object) -> FieldValue | None:
         wanted = dates(str(answer))
