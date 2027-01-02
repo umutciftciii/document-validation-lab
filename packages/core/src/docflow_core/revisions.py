@@ -13,7 +13,10 @@ from psycopg.types.json import Jsonb
 
 @dataclass(frozen=True)
 class Revision:
-    """`codes`: karekod içerikleri. Düzeltmeden sonra kurallar yeniden çalışsın diye saklanır."""
+    """`codes`: karekod içerikleri. Düzeltmeden sonra kurallar yeniden çalışsın diye saklanır.
+
+    `layout`: belgenin düz metni; belge örnek yapılırsa kullanılır. Yalnızca worker yazar.
+    """
 
     tenant_id: UUID
     document_id: UUID
@@ -22,6 +25,7 @@ class Revision:
     number: int
     codes: list[str]
     created_by: UUID | None = None
+    layout: str | None = None
 
 
 def write_revision(
@@ -38,7 +42,10 @@ def write_revision(
             revision.schema_version_id,
             revision.number,
             list(result.reasons),
-            Jsonb({"unchecked_rules": result.unchecked_rules, "codes": revision.codes}),
+            Jsonb(
+                {"unchecked_rules": result.unchecked_rules, "codes": revision.codes}
+                | ({} if revision.layout is None else {"layout": revision.layout})
+            ),
             revision.created_by,
         ],
     ).fetchone()
