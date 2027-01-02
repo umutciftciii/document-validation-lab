@@ -1,6 +1,6 @@
 """Belge tanıtma deney seti: aynı tasarımda farklı içerikli belgeler.
 
-    uv run --with lxml==6.1.3 python -m tests.teaching.build <dev|sinav> <tasarımlar> <klasör>
+    uv run --with lxml==6.1.3 python -m tests.teaching.build <set> <tasarımlar> <klasör>
 
 Her tasarımdan üç örnek (tanıtmak için) ve dört deneme belgesi çıkar. Denemelerin ikisi dijital,
 biri tarama, biri fotoğraftır. Kişi, firma ve numaralar uydurmadır.
@@ -32,8 +32,10 @@ from .forms import FORMS, MEASURE, WAYBILLS, Filled
 SETS = {
     "dev": {"irsaliye": ("a", "b"), "basvuru_formu": ("a", "b"), "invoice": ("007", "050")},
     "sinav": {"irsaliye": ("c", "d"), "basvuru_formu": ("c", "d"), "invoice": ("015", "021")},
+    "sinav-2": {"irsaliye": ("e", "f"), "basvuru_formu": ("e", "f"), "invoice": ("029", "010")},
+    "sinav-3": {"irsaliye": ("g", "h"), "basvuru_formu": ("g", "h"), "invoice": ("054", "087")},
 }
-SEEDS = {"dev": 20270110, "sinav": 20270111}
+SEEDS = {"dev": 20270110, "sinav": 20270111, "sinav-2": 20270112, "sinav-3": 20270113}
 # Deneme belgeleri örneklerden sonra gelir.
 KINDS: tuple[str | None, ...] = (None, None, "tarama", None, None, "tarama", "foto")
 TEACH = 3
