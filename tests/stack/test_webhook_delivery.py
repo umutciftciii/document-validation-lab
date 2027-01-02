@@ -102,6 +102,7 @@ def test_signed_request_reaches_the_receiver(client: Client, stack: Stack) -> No
 
 def test_target_is_managed_in_the_browser(client: Client, page: Page) -> None:
     missing = "https://alici.test:8443/404"
+    page.get_by_role("link", name="Ayarlar").click()
     page.get_by_role("link", name="Webhook'lar").click()
     for url in (OK, missing):
         page.get_by_label("Adres", exact=True).fill(url)

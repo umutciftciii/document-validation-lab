@@ -13,7 +13,14 @@ from typing import Any
 
 from docflow_worker.errors import DocumentError
 from docflow_worker.inspect_file import limit_resources, pdf_errors
-from docflow_worker.layers.ocr.read_file import OCR_MEMORY_BYTES, Box, pdf_image, photo, shrink
+from docflow_worker.layers.ocr.read_file import (
+    OCR_MEMORY_BYTES,
+    Box,
+    one_blas_thread,
+    pdf_image,
+    photo,
+    shrink,
+)
 from docflow_worker.sandbox import seal
 
 DPI = 300  # küçük basılmış karekod için okumadan yüksek
@@ -57,6 +64,7 @@ def read(content: bytes) -> list[list[Code]]:
 
 
 def main() -> None:
+    one_blas_thread()
     import cv2
     import pypdfium2.raw  # noqa: F401  kitaplıklar kapanmadan yüklenir
     import zxingcpp  # noqa: F401

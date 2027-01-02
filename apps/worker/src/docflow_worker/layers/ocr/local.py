@@ -42,7 +42,7 @@ class LocalOcr:
         self.models, self.dpi = models, dpi
         self.version = (
             f"pypdfium2-{version('pypdfium2')}+ppocrv5-mobile-latin-{dpi}dpi"
-            f"+zxing-{version('zxing-cpp')}"
+            f"+zxing-{version('zxing-cpp')}+boxes-1"
         )
 
     def read(self, file: SourceFile) -> DocumentText:
