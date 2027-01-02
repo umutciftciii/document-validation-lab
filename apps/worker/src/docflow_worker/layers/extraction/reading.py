@@ -48,6 +48,7 @@ DATES = (
 )
 INITIALS = re.compile(r"[^\W\d_]\.[^\W\d_]\.")
 DOTLESS = str.maketrans("ıI", "iİ")
+ASIDE = 0.01  # hizalı sayılan kenar farkı, sayfa genişliğine oranla
 WIDE_GAP = 1.4  # satır yüksekliği cinsinden; bundan geniş boşluk yeni sütundur
 
 
@@ -151,6 +152,12 @@ def segments(line: Line) -> list[Line]:
 def join(tokens: Sequence[Token]) -> BBox:
     x0, y0, x1, y1 = zip(*(token.box for token in tokens), strict=True)
     return min(x0), min(y0), max(x1), max(y1)
+
+
+def sides_meet(a: BBox, b: BBox) -> bool:
+    """İki kutunun sol kenarı, sağ kenarı veya ortası aynı hizada mı?"""
+    middle = abs(a[0] + a[2] - b[0] - b[2]) / 2
+    return min(abs(a[0] - b[0]), abs(a[2] - b[2]), middle) <= ASIDE
 
 
 def digits(text: str) -> tuple[Digits, bool] | None:
@@ -291,7 +298,8 @@ class Reading:
         if self._sources[tokens[0].page] == "ocr":
             known = str(answer or "").split()
             words = [ocr_word(word, known) for word in words]
-        return self.value(" ".join(words), tokens)
+        # `: Kablo kanalı`: iki nokta etiketle değeri ayırır, değerin parçası değildir.
+        return self.value(" ".join(words).lstrip(": ") or words[0], tokens)
 
     def find_date(self, answer: object) -> FieldValue | None:
         wanted = dates(str(answer))
@@ -360,15 +368,24 @@ class Reading:
             for line in lines
             for position in range(len(self.lines[line]))
             if self._folded[line][position]
-            and (path := self._follow(line, position, wanted, self.lines[line][position].box[0]))
+            and (
+                path := self._follow(
+                    line, position, wanted, *[self.lines[line][position].box[0]] * 2
+                )
+            )
         ]
         if exact:
             return exact
         near = self._nearest(str(answer), wanted, lines)
         return [near] if near else []
 
-    def _follow(self, line: int, position: int, wanted: str, left: float) -> list[Token] | None:
-        """Metni kelime kelime izler; satır biterse alt satırın aynı hizasından sürdürür."""
+    def _follow(
+        self, line: int, position: int, wanted: str, left: float, start: float
+    ) -> list[Token] | None:
+        """Metni kelime kelime izler; satır biterse alt satırın aynı hizasından sürdürür.
+
+        `left` ilk satırın, `start` bulunulan satırın başladığı yerdir.
+        """
         token, text = self.lines[line][position], self._folded[line][position]
         if not wanted.startswith(text):
             return None
@@ -376,18 +393,30 @@ class Reading:
         if not rest:
             return [token]
         is_last = position + 1 == len(self.lines[line])
-        if not is_last and (path := self._follow(line, position + 1, rest, left)):
+        if not is_last and (path := self._follow(line, position + 1, rest, left, start)):
             return [token, *path]
         for below in range(line + 1, min(line + 4, len(self.lines))):
             for place, candidate in enumerate(self.lines[below]):
                 if candidate.page != token.page:
                     return None
-                aligned = abs(candidate.box[0] - left) < 0.03 or (is_last and place == 0)
+                aligned = (
+                    abs(candidate.box[0] - left) < 0.03
+                    or (is_last and place == 0)
+                    or self._wraps((start, token.box[2]), below, place)
+                )
                 if aligned and self._folded[below][place]:
-                    path = self._follow(below, place, rest, left)
+                    path = self._follow(below, place, rest, left, candidate.box[0])
                     if path:
                         return [token, *path]
         return None
+
+    def _wraps(self, run: tuple[float, float], below: int, place: int) -> bool:
+        """Ortaya veya sağa hizalı metinde alt satır başka yerden başlar, ama aynı sütundadır."""
+        lower = next(p for p in segments(self.lines[below]) if self.lines[below][place] in p)
+        x0, _, x1, _ = join(lower)
+        return lower[0] is self.lines[below][place] and (
+            abs(run[1] - x1) <= ASIDE or abs(sum(run) - x0 - x1) / 2 <= ASIDE
+        )
 
     def _nearest(self, answer: str, wanted: str, lines: range) -> tuple[int, list[Token]] | None:
         """Model okuma hatasını düzeltmiş olabilir (`A..` → `A.Ş.`); belgedeki yazım kullanılır."""

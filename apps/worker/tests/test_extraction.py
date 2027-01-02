@@ -56,14 +56,14 @@ ANSWER: dict[str, Any] = {
 }
 
 
-def page_of(drawing: str, number: int = 1) -> Page:
+def page_of(drawing: str, number: int = 1, step: float = 0.018) -> Page:
     """Eşit aralıklı yazı: her karakter sayfanın yüzde biri genişliğindedir."""
     words = []
     for index, line in enumerate(drawing.strip("\n").splitlines()):
         column = 0
         for part in line.split(" "):
             if part:
-                x, y = column / 100, 0.02 + index * 0.018
+                x, y = column / 100, 0.02 + index * step
                 words.append(Word(text=part, bbox=(x, y, x + len(part) / 100, y + 0.014)))
             column += len(part) + 1
     return Page(number=number, source="ocr", words=words)
@@ -745,3 +745,132 @@ def test_totals_side_by_side_are_not_a_line_item() -> None:
         INVOICE + "\n                                62   87.726,80 TRY       1,00       87.726,80"
     )
     assert len(extract(drawing=drawing).tables["line_items"]) == 2
+
+
+# --- Hizası farklı metin sütunları ---
+
+WHOLE = ["Ahşap yapboz seti 48 parça kutulu", "Kurye işi", "Sulama sistemi montajı ve devreye alma"]
+
+
+def item(text: str, quantity: str, price: str | None, total: str | None) -> dict[str, Any]:
+    return {"description": text, "quantity": quantity, "unit_price": price, "line_total": total}
+
+
+def rows_of(drawing: str, *items: dict[str, Any]) -> list[dict[str, Any]]:
+    found = assemble({"line_items": list(items)}, read(drawing), SCHEMA).tables["line_items"]
+    return [values(row) for row in found]
+
+
+def aligned(drawing: str, column: int, end: int, side: str) -> str:
+    """Metin sütununu sağa veya ortaya hizalar."""
+    lines = []
+    for line in drawing.strip("\n").splitlines():
+        text = line[column:end].strip()
+        lines.append(f"{line[:column]}{text:{side}{end - column}}{line[end:]}")
+    return "\n".join(lines)
+
+
+TABLE = """
+No  Ürün                     Adet        Fiyat        Tutar
+    Ahşap yapboz seti
+1   48 parça kutulu             2        10,00        20,00
+2   Kurye işi                   3         5,00        15,00
+    Sulama sistemi
+    montajı ve devreye
+3   alma                        1        40,00        40,00
+"""
+
+
+@pytest.mark.parametrize("side", [">", "^"], ids=["sağ", "orta"])
+def test_text_column_may_be_aligned_right_or_centered(side: str) -> None:
+    drawing = aligned(TABLE, 4, 26, side)
+    given = [
+        item("Ahşap yapboz seti 48 parça kutulu", "2", "10,00", "20,00"),
+        item("Kurye işi", "3", "5,00", "15,00"),
+        item("montajı ve devreye", "1", "40,00", "40,00"),
+    ]
+    assert [row["description"] for row in rows_of(drawing, *given)] == WHOLE
+
+
+def test_row_whose_numbers_stand_between_two_lines_of_text_is_found() -> None:
+    """Model üçüncü kalemi atladı; sayıları birbirini doğruluyor, metni üstünde ve altında."""
+    drawing = """
+Ürün                      Adet        Fiyat        Tutar
+
+Kurye işi                    3         5,00        15,00
+
+Nakliye                      2        10,00        20,00
+
+Sulama sistemi
+                             4        40,00       160,00
+montajı
+"""
+    given = [item("Kurye işi", "3", "5,00", "15,00"), item("Nakliye", "2", "10,00", "20,00")]
+    text = DocumentText(pages=[page_of(drawing, step=0.009)])
+    result = assemble({"line_items": given}, text, SCHEMA).tables["line_items"]
+    found = [values(row) for row in result]
+    assert found[2:] == [
+        {
+            "description": "Sulama sistemi montajı",
+            "quantity": "4",
+            "unit_price": "40.00",
+            "line_total": "160.00",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("total", "moved"), [("35,00", True), ("85,00", False)], ids=["toplamı basılı", "değil"]
+)
+def test_only_amount_column_is_the_line_total_if_it_adds_up(total: str, moved: bool) -> None:
+    drawing = f"""
+Ürün                      Adet        Bedel
+Kurye işi                    3        15,00
+Nakliye                      2        20,00
+Matrah                                {total}
+"""
+    found = rows_of(
+        drawing, item("Kurye işi", "3", "15,00", None), item("Nakliye", "2", "20,00", None)
+    )
+    name, other = ("line_total", "unit_price") if moved else ("unit_price", "line_total")
+    assert [row[name] for row in found] == ["15.00", "20.00"]
+    assert [row[other] for row in found] == [None, None]
+
+
+def test_discount_that_matches_one_row_by_chance_is_not_a_unit_price() -> None:
+    drawing = """
+Ürün                      Adet     İndirim        Tutar
+Hdmi kablo                   5       20,00       113,00
+Boru                         1       12,00        71,00
+Kurye işi                    2       18,00       168,00
+"""
+    found = rows_of(
+        drawing,
+        item("Hdmi kablo", "5", "20,00", "113,00"),
+        item("Boru", "1", "12,00", "71,00"),
+        item("Kurye işi", "2", "18,00", "168,00"),
+    )
+    assert [row["unit_price"] for row in found] == [None, None, None]
+
+
+def test_second_line_of_the_heading_is_not_part_of_the_first_row() -> None:
+    drawing = """
+Ürün
+                          Adet        Fiyat        Tutar
+Açıklaması
+Ahşap yapboz seti
+48 parça kutulu              2        10,00        20,00
+Kurye işi
+kentler arası                3         5,00        15,00
+"""
+    found = rows_of(
+        drawing,
+        item("Ahşap yapboz seti 48 parça kutulu", "2", "10,00", "20,00"),
+        item("Kurye işi kentler arası", "3", "5,00", "15,00"),
+    )
+    assert [row["description"] for row in found] == [WHOLE[0], "Kurye işi kentler arası"]
+
+
+def test_colon_before_a_value_is_not_part_of_it() -> None:
+    found = assemble({"invoice_number": "MYT36160"}, read("Fatura No  :MYT36160"), SCHEMA)
+    assert found.fields["invoice_number"].value == "MYT36160"
