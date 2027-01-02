@@ -15,6 +15,7 @@ ANSWERS = "cevaplar.json"
 SECOND_ANSWERS = "cevaplar-2.json"
 THIRD_ANSWERS = "cevaplar-3.json"
 FOURTH_ANSWERS = "cevaplar-4.json"
+FIFTH_ANSWERS = "cevaplar-5.json"
 # Belgeler depoda değildir (README.md); cevaplar ve özetler buradadır.
 ROOT = Path(__file__).resolve().parents[2] / "exam"
 SETS = {
@@ -22,6 +23,7 @@ SETS = {
     "turkce-2": SECOND_ANSWERS,
     "turkce-3": THIRD_ANSWERS,
     "turkce-4": FOURTH_ANSWERS,
+    "turkce-5": FIFTH_ANSWERS,
 }
 # Fotoğrafı yalnızca ilk sayfayı taşır, cevabında ikinci sayfadaki değerler de vardır. Üretim hatası
 # ölçüm sırasında görüldü; set değiştirilmedi, iki belge puanlanmaz.

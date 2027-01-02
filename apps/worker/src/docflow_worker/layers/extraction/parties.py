@@ -134,6 +134,21 @@ def within(value: FieldValue, parts: Collection[Line]) -> bool:
     return False
 
 
+def in_address(answer: Mapping[str, object], fields: Row, reading: Reading) -> bool:
+    """Fatura numarası, bir tarafın adı ile vergi numarası arasındaki adreste mi basılı?"""
+    told = reading.find_text(answer["buyer_name"]) if answer.get("buyer_name") else []
+    names = [fields["supplier_name"], *(reading.text_value(tokens) for _, tokens in told)]
+    for line in reading.lines:
+        for token in line:
+            if not NUMBER.fullmatch(digits_of(token)):
+                continue
+            parts = above([token], reading)
+            top = next((i for i, p in enumerate(parts) if any(within(n, [p]) for n in names)), 0)
+            if within(fields["invoice_number"], parts[:top]):
+                return True
+    return False
+
+
 def owns_number(
     name: FieldValue, parts: list[Line], answer: Mapping[str, object], reading: Reading
 ) -> bool:
