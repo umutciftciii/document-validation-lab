@@ -25,7 +25,7 @@ COLUMNS = "id, url, subscribed_events, enabled, created_at"
 # Her olay her hedefe gider: sınırsız hedef, tek belgeyi istek yağmuruna çevirirdi.
 MAX_ENDPOINTS = 10
 DELIVERIES = (
-    "(SELECT d.*, e.type AS event_type FROM webhook_delivery d"
+    "(SELECT d.*, e.type AS event_type, e.document_id FROM webhook_delivery d"
     " JOIN webhook_event e ON e.id = d.event_id) delivery"
 )
 
@@ -38,6 +38,7 @@ class Webhook(Item):
 
 class WebhookDelivery(Item):
     event_id: UUID
+    document_id: UUID
     event_type: EventType
     attempt: int
     status: Literal["pending", "delivered", "failed", "dead"]
@@ -129,8 +130,8 @@ def list_webhook_deliveries(
         rows = (
             connection.cursor(row_factory=class_row(WebhookDelivery))
             .execute(
-                "SELECT id, event_id, event_type, attempt, status, http_status, error,"  # noqa: S608
-                f" next_retry_at, created_at FROM {DELIVERIES}"
+                "SELECT id, event_id, document_id, event_type, attempt, status, http_status,"  # noqa: S608
+                f" error, next_retry_at, created_at FROM {DELIVERIES}"
                 f"{page_sql('endpoint_id = %(endpoint)s')}",
                 request.parameters | {"endpoint": webhook_id},
             )
