@@ -11,6 +11,7 @@ import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from random import Random
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -18,7 +19,9 @@ import psycopg
 import pytest
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
+from tests.exam.ubl import invoice_xml
 from tests.samples.generate import MIME, Sample, generate
+from tests.samples.invoices import Scenario, make_invoice
 from tests.samples.others import make_waybill
 
 from .client import A, B, Client, email, readable_pdf, reset_limits
@@ -228,6 +231,19 @@ def test_document_is_corrected_and_approved(page: Page, client: Client) -> None:
     expect(row(page, "e2e-onay.pdf")).to_contain_text("Onaylandı")
 
 
+def test_e_invoice_xml_is_shown(page: Page) -> None:
+    rng = Random(3)  # noqa: S311
+    invoice = make_invoice(rng, Scenario("sade"), "tr")
+    xml = '<?xml version="1.0" encoding="UTF-8"?>' + invoice_xml(rng, invoice)
+    choose(page, "e2e-fatura.xml", xml.encode(), "text/xml")
+    expect(row(page, "e2e-fatura.xml")).to_contain_text("İnceleme", timeout=READY)
+    open_document(page, "e2e-fatura.xml")
+    viewer = page.get_by_role("region", name="e-Fatura XML dosyası")
+    expect(viewer).to_contain_text("Mali mühür doğrulanmadı")
+    page.get_by_role("button", name=re.compile("Fatura numarası")).click()
+    expect(viewer).to_contain_text(f"cbc:ID: {invoice.number}")
+
+
 def test_bad_files_are_explained(page: Page) -> None:
     """T04."""
     choose(page, "e2e-bozuk.pdf", b"%PDF-1.7\n%%EOF\n")
@@ -240,7 +256,7 @@ def test_bad_files_are_explained(page: Page) -> None:
     expect(row(page, "e2e-uzun.pdf")).to_contain_text("10 sayfa sınırını aşıyor", timeout=READY)
     uploads = page.get_by_role("list", name="Yüklemeler")
     for name, content, message in (
-        ("e2e-sahte.pdf", b"PDF olmayan metin", "Yalnızca PDF, JPEG ve PNG"),
+        ("e2e-sahte.pdf", b"PDF olmayan metin", "Yalnızca PDF, JPEG, PNG ve e-Fatura"),
         ("e2e-buyuk.pdf", b"%PDF-1.7\n".ljust(15 * 1024 * 1024 + 1), "15 MB sınırını aşıyor"),
     ):
         choose(page, name, content)

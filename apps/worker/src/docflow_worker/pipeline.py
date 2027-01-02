@@ -10,8 +10,13 @@ from typing import BinaryIO
 from uuid import UUID
 
 import psycopg
-from docflow_contracts.layers import ExtractionInvalid, LayerUnavailable, SourceFile
-from docflow_contracts.types import ValidatedExtraction
+from docflow_contracts.layers import (
+    ExtractionInvalid,
+    LayerUnavailable,
+    SourceFile,
+    StructuredReading,
+)
+from docflow_contracts.types import DocumentText, ValidatedExtraction
 from docflow_core.settings import Settings
 from docflow_core.storage import ObjectStore, StorageUnavailable, page_key
 
@@ -26,6 +31,7 @@ PREPROCESS_SECONDS = 30
 # Kilit süresi için; uygulama kendi sınırını bundan kısa tutar.
 LAYER_SECONDS = 60
 CLASSIFY_SECONDS = 150
+STRUCTURED_SECONDS = 60
 OCR_SECONDS = 180  # metin katmanı, ardından görüntüler
 EXTRACT_SECONDS = 480
 
@@ -104,27 +110,38 @@ def run(
             digest.update(chunk)
         if digest.digest() != job.sha256:
             raise RuntimeError("depodaki dosya yüklenen dosya değil")
-        page_count = render_pages(objects, job, content)
-
-        jobs.enter_stage(connection, job, "ocr", OCR_SECONDS)
-        content.seek(0)
-        text = layers.ocr.read(SourceFile(content, job.mime_type, job.sha256, page_count))
+        text, page_count = DocumentText(pages=[]), None
+        reading: StructuredReading | None = None
+        if job.mime_type == "application/xml":
+            jobs.enter_stage(connection, job, "extracting", STRUCTURED_SECONDS)
+            reading = layers.structured.read(content, schema)
+        else:
+            page_count = render_pages(objects, job, content)
+            jobs.enter_stage(connection, job, "ocr", OCR_SECONDS)
+            content.seek(0)
+            text = layers.ocr.read(SourceFile(content, job.mime_type, job.sha256, page_count))
 
     known: str | None
+    named = layers.classifier.types
     if job.type_confirmed:
         known = schema.document_type  # kişi belgeye baktı; sınıflandırıcıya sorulmaz
+    elif reading is not None:
+        known, named = reading.document_type, layers.structured.types
     else:
         jobs.enter_stage(connection, job, "classifying", CLASSIFY_SECONDS)
         known = layers.classifier.classify(text).document_type
-    if known == "other" and schema.document_type not in layers.classifier.types:
+    if known == "other" and schema.document_type not in named:
         known = None  # Flow'un türü de "other" içindedir; ayırt edilemez
     document_type = known or schema.document_type
     codes = [code.text for page in text.pages for code in page.codes]
     if document_type == schema.document_type:
-        jobs.enter_stage(connection, job, "extracting", EXTRACT_SECONDS)
         own_ids = jobs.load_own_ids(connection, job)
         try:
-            extraction = layers.extractor.extract(text, schema, own_ids)
+            if reading is not None:
+                extraction = reading.extraction
+            else:
+                jobs.enter_stage(connection, job, "extracting", EXTRACT_SECONDS)
+                extraction = layers.extractor.extract(text, schema, own_ids)
             jobs.enter_stage(connection, job, "validating", LAYER_SECONDS)
             result = layers.validator.validate(extraction, schema, own_ids, codes)
         except ExtractionInvalid as error:
@@ -137,8 +154,9 @@ def run(
         result = ValidatedExtraction(
             fields={}, tables={}, reasons=["REVIEW_REQUIRED_BY_POLICY", "UNSUPPORTED_DOCUMENT_TYPE"]
         )
+    versions = layers.versions if reading is None else layers.structured_versions
     return jobs.succeed(
         connection,
         job,
-        jobs.Outcome(page_count, document_type, schema_id, result, codes, layers.versions),
+        jobs.Outcome(page_count, document_type, schema_id, result, codes, versions),
     )

@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from docflow_contracts.layers import ClassifierAdapter, ExtractorAdapter, OcrAdapter, Validator
+from docflow_contracts.layers import (
+    ClassifierAdapter,
+    ExtractorAdapter,
+    OcrAdapter,
+    StructuredSourceAdapter,
+    Validator,
+)
 from docflow_core.settings import Settings
 from docflow_validation.basic import BasicValidator
 
@@ -15,6 +21,7 @@ from docflow_worker.layers.extraction.local import LocalExtractor
 from docflow_worker.layers.extraction.mock import MockExtractor
 from docflow_worker.layers.ocr.local import LocalOcr
 from docflow_worker.layers.ocr.mock import MockOcr
+from docflow_worker.layers.structured.ubl import UblReader
 
 OCR: Mapping[str, Callable[[Settings], OcrAdapter]] = {
     "mock": lambda _: MockOcr(),
@@ -36,6 +43,7 @@ class Layers:
     classifier: ClassifierAdapter
     extractor: ExtractorAdapter
     validator: Validator
+    structured: StructuredSourceAdapter
 
     @property
     def versions(self) -> dict[str, str]:
@@ -46,6 +54,12 @@ class Layers:
             "validator": self.validator.version,
         }
 
+    @property
+    def structured_versions(self) -> dict[str, str]:
+        """Alanları adıyla taşıyan dosyada OCR ve model çalışmaz; türü de dosya söyler."""
+        reader = self.structured.version
+        return self.versions | {"ocr": "none", "classifier": reader, "extractor": reader}
+
 
 def make_layers(settings: Settings) -> Layers:
     """Bilinmeyen ad worker'ı açılışta durdurur."""
@@ -54,4 +68,5 @@ def make_layers(settings: Settings) -> Layers:
         CLASSIFIERS[settings.classifier_backend](settings),
         EXTRACTORS[settings.extractor_backend](settings),
         BasicValidator(),
+        UblReader(),
     )

@@ -330,7 +330,13 @@ def test_sealed_process_reaches_nothing() -> None:
 
 
 @pytest.mark.parametrize(
-    "module", ["inspect_file", "layers.ocr.read_file", "layers.ocr.read_codes"]
+    "module",
+    [
+        "inspect_file",
+        "layers.ocr.read_file",
+        "layers.ocr.read_codes",
+        "layers.structured.read_ubl",
+    ],
 )
 def test_every_reader_is_sealed_before_the_document(module: str) -> None:
     """Belge okunurken filtre açık olmalı: 2 = SECCOMP_MODE_FILTER."""

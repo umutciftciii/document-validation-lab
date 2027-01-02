@@ -10,7 +10,7 @@ import { Notice } from "./notice";
 import { handleSignedOut, useSession } from "./session";
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
-const TYPES = ["application/pdf", "image/jpeg", "image/png"];
+const TYPES = ["application/pdf", "image/jpeg", "image/png", "text/xml", "application/xml"];
 
 interface Upload {
   /** Idempotency-Key: yeniden denemede aynı kalır, belge iki kez oluşmaz. */

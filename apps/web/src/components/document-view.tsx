@@ -247,6 +247,7 @@ function Result({ document, result, onResult, onReload }: ResultProps) {
       <PageViewer
         documentId={document.id}
         pageCount={document.page_count ?? 0}
+        xml={document.mime_type === "application/xml"}
         page={page}
         onPage={setPage}
         cells={all.filter(({ path }) => !draft.removed.includes(rowOf(path) ?? ""))}
