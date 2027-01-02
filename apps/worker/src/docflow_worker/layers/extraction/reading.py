@@ -49,6 +49,7 @@ DATES = (
 DAY_MONTH = re.compile(r"\b(\d{1,2})[./-](\d{1,2})[./-](?:\d{4}|\d{2})\b")
 TURKISH = re.compile("[ğĞşŞıİ]")
 TURKISH_WORDS = 3  # bu harflerle yazılmış en az bu kadar farklı sözcük varsa belge Türkçedir
+WRAPPED = re.compile(r"\d{1,4}[-./](?:\d{1,2}[-./])?")
 INITIALS = re.compile(r"[^\W\d_]\.[^\W\d_]\.")
 DOTLESS = str.maketrans("ıI", "iİ")
 ASIDE = 0.01  # hizalı sayılan kenar farkı, sayfa genişliğine oranla
@@ -102,6 +103,20 @@ def fold(text: str) -> str:
     """Karşılaştırma biçimi: küçük harf, aksansız, yalnızca harf ve rakam."""
     text = text.replace("İ", "i").replace("I", "ı").lower().replace("ı", "i")
     return "".join(c for c in unicodedata.normalize("NFKD", text) if c.isalnum())
+
+
+def continues(token: Token, rest: Token) -> bool:
+    """Ayırıcıyla biten `token`ın hemen altındaki rakamlı devamı."""
+    gap = rest.middle - token.middle
+    return (
+        token.text[-1:] in ("-", "/", ".")
+        and token.text[:1].isalnum()
+        and any(letter.isdigit() for letter in rest.text)
+        and rest.page == token.page
+        and 0.5 * token.height < gap < 2 * token.height
+        and rest.box[0] < token.box[2]
+        and token.box[0] < rest.box[2]
+    )
 
 
 def is_currency(text: str) -> bool:
@@ -303,7 +318,12 @@ class Reading:
             known = str(answer or "").split()
             words = [ocr_word(word, known) for word in words]
         # `: Kablo kanalı`: iki nokta etiketle değeri ayırır, değerin parçası değildir.
-        return self.value(" ".join(words).lstrip(": ") or words[0], tokens)
+        text = words[0]
+        for before, after, word in zip(tokens, tokens[1:], words[1:], strict=False):
+            # Satır sonunda tireden bölünen kod birleşir: `SA-`, altında `64283`.
+            split = before.text.endswith("-") and continues(before, after)
+            text += word if split else f" {word}"
+        return self.value(text.lstrip(": ") or words[0], tokens)
 
     def find_date(self, answer: object) -> FieldValue | None:
         wanted = dates(str(answer))
@@ -318,7 +338,25 @@ class Reading:
                         known = self._day_first is not None and len(printed) == 2
                         day = printed[0 if self._day_first else 1] if known else same[0]
                         best = end - start, self.value(day, line[start:end])
-        return best[1] if best else None
+        return best[1] if best else self._wrapped_date(wanted)
+
+    def _wrapped_date(self, wanted: Sequence[str]) -> FieldValue | None:
+        """Dar sütunda ikiye bölünen tarih: `18-01-`, altında `2026`."""
+        for index, line in enumerate(self.lines):
+            for token in line:
+                if not WRAPPED.fullmatch(token.text):
+                    continue
+                below = (rest for after in self.lines[index + 1 : index + 3] for rest in after)
+                for rest in below:
+                    if not continues(token, rest):
+                        continue
+                    printed = dates(token.text + rest.text)
+                    same = [day for day in wanted if day in printed]
+                    if same:
+                        known = self._day_first is not None and len(printed) == 2
+                        day = printed[0 if self._day_first else 1] if known else same[0]
+                        return self.value(day, [token, rest])
+        return None
 
     def _date_order(self) -> bool | None:
         """Belgede gün aydan önce mi yazılıyor? Anlaşılmıyorsa `None`."""
