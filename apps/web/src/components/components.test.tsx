@@ -622,6 +622,12 @@ test.each([
   expect(screen.queryByText(/Saklama süresi doluyor/) !== null).toBe(warned);
 });
 
+test("örnek belgenin süresi yoktur, uyarı görünmez", async () => {
+  showDocument(example, { expires_at: null });
+  await screen.findByRole("heading", { name: "d1.pdf" });
+  expect(screen.queryByText(/Saklama süresi doluyor/)).toBeNull();
+});
+
 // --- Flow ayarları ---
 
 const invoiceSchema = (id: string, version: number, published_at: string | null) => ({
@@ -1077,6 +1083,11 @@ test("tür dosyası örneklerini gösterir ve yönetici kaldırabilir", async ()
   expect(await screen.findByText("ornek.pdf")).toBeTruthy();
   expect(screen.getByText(/1 örnek/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: tr.types.removeOf("ornek.pdf"), hidden: true }));
+  expect(screen.getByText(tr.types.removeWarning("ornek.pdf"))).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: tr.types.cancel }));
+  expect(screen.getByText(/1 örnek/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: tr.types.removeOf("ornek.pdf"), hidden: true }));
+  await userEvent.click(screen.getByRole("button", { name: tr.types.remove }));
   expect(await screen.findByText(/Henüz örnek yok/)).toBeTruthy();
 });
 

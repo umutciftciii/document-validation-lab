@@ -83,7 +83,7 @@ class Document(Item):
     revision: int | None
     latest_job: Job
     updated_at: datetime
-    expires_at: datetime
+    expires_at: datetime | None
 
 
 class DocumentAccepted(BaseModel):
@@ -94,7 +94,7 @@ class DocumentAccepted(BaseModel):
 
 SELECT = """
 SELECT id, flow_id, filename, mime_type, byte_size, page_count, status, document_type,
-  created_at, updated_at, expires_at,
+  created_at, updated_at, nullif(expires_at, 'infinity') AS expires_at,
   (SELECT max(e.revision) FROM extraction e WHERE e.document_id = document.id) AS revision,
   (SELECT to_jsonb(j) FROM processing_job j WHERE j.document_id = document.id
    ORDER BY j.attempt DESC LIMIT 1) AS latest_job
