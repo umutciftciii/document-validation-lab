@@ -57,6 +57,8 @@ def eventually(check: Callable[[], bool], timeout: float = 45, interval: float =
 
 
 class Stack:
+    project = PROJECT
+
     def __init__(self) -> None:
         self.values = {name: secrets.token_hex(24) for name in SECRETS}
         self.values |= {name: str(free_port()) for name in PORTS}
@@ -86,7 +88,7 @@ class Stack:
 
     def compose(self, *args: str, stdin: bytes | None = None) -> str:
         result = subprocess.run(  # noqa: S603
-            ["docker", "compose", "--project-name", PROJECT, *args],  # noqa: S607
+            ["docker", "compose", "--project-name", self.project, *args],  # noqa: S607
             cwd=ROOT,
             env=os.environ | self.values,
             input=stdin,
