@@ -130,15 +130,43 @@ def load_own_ids(connection: Connection, job: Job) -> frozenset[str]:
 
 
 def load_examples(connection: Connection, job: Job, schema_id: UUID) -> list[Example]:
+    """Türün bütün sürümlerinin örnekleri: alan eklenince tanıtma baştan yapılmaz."""
     with tenant_transaction(connection, job.tenant_id):
         rows = connection.execute(
-            "SELECT e.layout, e.answer FROM schema_example e"
+            "SELECT e.layout, e.answer, s.definition, c.definition FROM document_schema c"
+            " JOIN document_schema s ON s.name = c.name"
+            " JOIN schema_example e ON e.schema_version_id = s.id"
             " JOIN document d ON d.id = e.document_id"
-            " WHERE e.schema_version_id = %s AND d.deleted_at IS NULL AND d.expires_at > now()"
+            " WHERE c.id = %s AND d.deleted_at IS NULL AND d.expires_at > now()"
             " ORDER BY e.created_at DESC, e.id DESC",
             [schema_id],
         ).fetchall()
-    return [Example.model_validate({"layout": layout} | answer) for layout, answer in rows]
+    return [
+        carried(
+            Example.model_validate({"layout": layout} | answer),
+            DocumentSchema.model_validate(old),
+            DocumentSchema.model_validate(new),
+        )
+        for layout, answer, old, new in rows
+    ]
+
+
+def carried(example: Example, old: DocumentSchema, new: DocumentSchema) -> Example:
+    """Türü değişen alanın eski değeri yeni türde yazılmamıştır; örnekten çıkar."""
+    kinds = {field.name: field.type for field in old.fields}
+    columns = {table.name: {c.name: c.type for c in table.columns} for table in old.tables}
+    fields = {f.name for f in new.fields if kinds.get(f.name) == f.type}
+    # Eksik sütunlu satır modele o sütunu boş bırakmayı öğretirdi: tablo bütünüyle çıkar.
+    tables = {
+        table.name
+        for table in new.tables
+        if all(columns.get(table.name, {}).get(c.name) == c.type for c in table.columns)
+    }
+    return Example(
+        layout=example.layout,
+        fields={name: cell for name, cell in example.fields.items() if name in fields},
+        tables={name: rows for name, rows in example.tables.items() if name in tables},
+    )
 
 
 def succeed(connection: Connection, job: Job, outcome: Outcome) -> dict[str, int]:

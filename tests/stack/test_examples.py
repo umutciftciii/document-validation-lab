@@ -82,6 +82,64 @@ def test_document_of_another_schema_is_refused(client: Client) -> None:
     assert code(client.call("POST", unknown, client.session(A), body)) == (404, "NOT_FOUND")
 
 
+def test_example_follows_the_type_to_its_next_version(client: Client) -> None:
+    """Alan eklenince tür yeni sürüme geçer; tanıtılan belge orada da görünür ve kaldırılır."""
+    session = client.session(A)
+    document = approved(client)
+    example = add(client, document).json()["id"]
+    items = client.call("GET", "/v1/schemas?limit=100", session).json()["items"]
+    versions = [item["definition"] for item in items if item["definition"]["name"] == "invoice"]
+    current = next(item for item in versions if item["version"] == 1)
+    added = {"name": "kargo_no", "type": "string", "required": False}
+    definition = current | {
+        "version": max(item["version"] for item in versions) + 1,
+        "fields": [*current["fields"], added],
+    }
+    made = client.call("POST", "/v1/schemas", session, {"definition": definition})
+    assert made.status_code == 201, made.text
+    path = f"/v1/schemas/{made.json()['id']}/examples"
+    listed = client.call("GET", f"{path}?limit=100", session).json()["items"]
+    assert document in [item["document_id"] for item in listed]
+    assert client.call("DELETE", f"{path}/{example}", session).status_code == 204
+    assert document not in [
+        item["document_id"] for item in client.call("GET", PATH, session).json()["items"]
+    ]
+
+
+def test_example_outlives_the_retention_period(client: Client, admin: Admin) -> None:
+    """TEC-101: süre örnekken dolmaz; örnek kaldırılınca belgenin kendi tarihi geri gelir."""
+    session = client.session(A)
+    document, plain = approved(client), approved(client)
+    path = f"/v1/documents/{document}"
+    before = client.call("GET", path, session).json()["expires_at"]
+    example = f"{PATH}/{add(client, document).json()['id']}"
+    shown = client.call("GET", path, session)
+    assert_matches_contract(shown, PATHS["/v1/documents/{document_id}"]["get"])
+    assert shown.json()["expires_at"] is None
+    assert client.call("DELETE", example, session).status_code == 204
+    assert client.call("GET", path, session).json()["expires_at"] == before
+
+    example = f"{PATH}/{add(client, document).json()['id']}"
+    admin.execute(
+        "UPDATE schema_example SET document_expires_at = now() WHERE document_id = %s", [document]
+    )
+    admin.execute("UPDATE document SET expires_at = now() WHERE id = %s", [plain])
+
+    def purged(name: str) -> bool:
+        row = admin.execute("SELECT purged_at FROM document WHERE id = %s", [name]).fetchone()
+        return row is not None and row[0] is not None
+
+    # Temizlikçi aynı turda örnek olmayanı siler, örneğe dokunmaz.
+    eventually(lambda: purged(plain))
+    assert not purged(document)
+    assert client.call("GET", path, session).status_code == 200
+    assert document in listed(client)
+
+    assert client.call("DELETE", example, session).status_code == 204
+    assert code(client.call("GET", path, session)) == (410, "DOCUMENT_GONE")
+    eventually(lambda: purged(document))
+
+
 def test_example_goes_with_its_document(client: Client, admin: Admin) -> None:
     document = approved(client)
     assert add(client, document).status_code == 201

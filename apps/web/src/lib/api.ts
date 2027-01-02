@@ -78,7 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 /** Bütün sayfalar, en yeni önce. */
-async function all<T>(path: string, signal: AbortSignal): Promise<T[]> {
+async function all<T>(path: string, signal?: AbortSignal): Promise<T[]> {
   const found: T[] = [];
   let cursor: string | null = null;
   do {
@@ -189,6 +189,14 @@ export const api = {
       method: "POST",
       headers: { "X-CSRF-Token": csrfToken },
     });
+  },
+  /** Türün yeni sürümü. Numara sunucudaki son sürümden sonra gelir; yarım kalmış taslaklar da sayılır. */
+  reviseSchema: async (definition: DocumentSchemaDefinition, csrfToken: string) => {
+    const versions = (await all<SchemaVersion>("/v1/schemas")).filter(
+      (known) => known.definition.name === definition.name,
+    );
+    const version = Math.max(0, ...versions.map((known) => known.definition.version)) + 1;
+    return api.createSchema({ ...definition, version }, csrfToken);
   },
   examples: (schemaId: string, signal: AbortSignal) =>
     all<SchemaExample>(examplesPath(schemaId), signal),

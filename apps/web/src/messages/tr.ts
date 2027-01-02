@@ -65,7 +65,7 @@ export const tr = {
       "Her satıra bir VKN veya TCKN yazın. Gelen faturada satıcı olarak bu numaralardan biri okunursa belge işaretlenir. Yalnızca sonra yüklenen belgeler etkilenir.",
     retention: "Belgeleri saklama süresi (gün)",
     retentionHint:
-      "Süre dolunca belge, incelemesi bitmemiş olsa da kalıcı olarak silinir. Yalnızca sonra yüklenen belgeler etkilenir. Flow'larda daha kısa süre seçilebilir.",
+      "Süre dolunca belge, incelemesi bitmemiş olsa da kalıcı olarak silinir. Örnek yapılan belgeler, örnek kaldırılana kadar saklanır. Yalnızca sonra yüklenen belgeler etkilenir. Flow'larda daha kısa süre seçilebilir.",
     invalid: "Numaralardan biri geçersiz. Haneleri kontrol edin; en çok 20 numara yazılabilir.",
     save: "Kaydet",
     saving: "Kaydediliyor…",
@@ -111,9 +111,18 @@ export const tr = {
     examples: (count: number) => (count === 0 ? "Henüz örnek yok" : `${count} örnek`),
     upload: "Örnek yükle",
     uploadOf: (name: string) => `Örnek yükle: ${name}`,
+    edit: "Düzenle",
+    editOf: (name: string) => `Düzenle: ${name}`,
+    editTitle: (name: string) => `${name}: düzenle`,
+    editHint:
+      "Değişiklikler sonra yüklenen belgelerde geçerlidir; okunmuş belgeler aynı kalır. Örnekleriniz korunur. Yeni eklenen bilgiyi de örnekten öğretmek için yeni bir belgeyi onaylayıp örnek yapın.",
+    save: "Değişiklikleri kaydet",
+    saved: (name: string) => `${name} güncellendi.`,
     show: "Örnekleri göster",
     remove: "Kaldır",
     removeOf: (name: string) => `Örneği kaldır: ${name}`,
+    removeWarning: (name: string) =>
+      `${name} örnek olmaktan çıkarılsın mı? Belgenin saklama süresi dolduysa belge de kalıcı olarak silinir.`,
     steps: [
       "Örnek belgeyi klasörüne yükleyin.",
       "Okunan değerleri denetleyin, yanlışları düzeltin ve onaylayın.",
@@ -123,7 +132,7 @@ export const tr = {
     teach: "Örnek yap",
     teachHint: "Aynı tasarımdaki sonraki belgeler bu belgeye bakılarak okunur.",
     taught: "Bu belge bir örnek.",
-    taughtHint: "Belge silinince veya saklama süresi dolunca örnek de silinir.",
+    taughtHint: "Örnek kaldırılana veya belge silinene kadar saklanır.",
     refused: "Bu belge örnek yapılamadı. Metni okunamayan veya çok uzun belgeler örnek olamaz.",
     name: "Belge türünün adı",
     nameHint: "Örneğin: Hesap açılış formu",

@@ -500,7 +500,8 @@ paths:
     get:
       tags: [Schemas]
       operationId: listSchemaExamples
-      summary: Şemanın tanıtılmış örneklerini listele
+      summary: Türün tanıtılmış örneklerini listele
+      description: Aynı addaki şemanın bütün sürümlerinde tanıtılan örnekler döner.
       x-sprint: 5
       x-ready: true
       x-scope: schemas:read
@@ -535,7 +536,8 @@ paths:
       summary: Onaylanmış belgeyi örnek yap
       description: >-
         Aynı tasarımdaki sonraki belgeler okunurken örnek modele gösterilir. Belge bu şemayla
-        okunmuş ve onaylanmış olmalıdır. Örnek, belgesiyle birlikte silinir.
+        okunmuş ve onaylanmış olmalıdır. Örnek durdukça belgenin saklama süresi dolmaz; belge elle
+        silinince örnek de silinir.
       x-sprint: 5
       x-ready: true
       x-scope: schemas:write
@@ -572,7 +574,10 @@ paths:
     delete:
       tags: [Schemas]
       operationId: deleteSchemaExample
-      summary: Örneği kaldır. Belge silinmez.
+      summary: Örneği kaldır
+      description: >-
+        Belgenin kendi saklama süresi yeniden geçerli olur; süre dolmuşsa belge kalıcı olarak
+        silinir.
       x-sprint: 5
       x-ready: true
       x-scope: schemas:write
@@ -1806,7 +1811,10 @@ components:
         latest_job: {$ref: '#/components/schemas/Job'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
-        expires_at: {type: string, format: date-time}
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: Belgenin silineceği an. Belge örnekse null; örnek durdukça süresi dolmaz.
     DocumentAccepted:
       type: object
       additionalProperties: false

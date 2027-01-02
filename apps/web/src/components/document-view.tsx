@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiFailure, api, documentPath, failureMessage } from "@/lib/api";
 import type { DocumentRecord, ErrorCode, ExtractionResult, ReviewRequest } from "@/lib/contract";
 import { EMPTY, changeCount, firstWrong, rowOf, toRequest } from "@/lib/draft";
-import { expiresSoon } from "@/lib/expiry";
+import { expiringAt } from "@/lib/expiry";
 import { timestamp } from "@/lib/format";
 import { cells } from "@/lib/result";
 import { documentTypeLabel } from "@/messages/schema-labels";
@@ -42,6 +42,11 @@ async function load(id: string, signal: AbortSignal): Promise<Loaded> {
   const document = await api.document(id, signal);
   const ready = !isWorking(document) && document.status !== "failed";
   return { document, result: ready ? await api.result(id, signal) : null };
+}
+
+function ExpiryNotice({ document }: { document: DocumentRecord }) {
+  const at = expiringAt(document);
+  return at === null ? null : <Notice kind="info">{tr.deletion.soon(timestamp(at))}</Notice>;
 }
 
 export function DocumentView({ id }: { id: string }) {
@@ -124,9 +129,7 @@ function Details({ document, result, ...actions }: Loaded & Actions) {
         )}
         <DeleteDocument id={document.id} />
       </div>
-      {expiresSoon(document) && (
-        <Notice kind="info">{tr.deletion.soon(timestamp(document.expires_at))}</Notice>
-      )}
+      <ExpiryNotice document={document} />
       {isWorking(document) && <Notice kind="info">{tr.document.working}</Notice>}
       {document.status === "failed" && (
         <Failed key={document.latest_job.id} document={document} onReload={actions.onReload} />

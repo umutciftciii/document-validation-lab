@@ -1152,9 +1152,12 @@ input[aria-invalid="true"] {
 .type details a {
   color: inherit;
 }
-.type .action {
+.type .actions {
   align-self: end;
+  align-items: center;
   margin-top: 8px;
+}
+.type .action {
   padding: 11px 22px;
   border-radius: 12px;
   background: var(--ground);

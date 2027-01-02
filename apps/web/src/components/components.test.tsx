@@ -622,6 +622,12 @@ test.each([
   expect(screen.queryByText(/Saklama süresi doluyor/) !== null).toBe(warned);
 });
 
+test("örnek belgenin süresi yoktur, uyarı görünmez", async () => {
+  showDocument(example, { expires_at: null });
+  await screen.findByRole("heading", { name: "d1.pdf" });
+  expect(screen.queryByText(/Saklama süresi doluyor/)).toBeNull();
+});
+
 // --- Flow ayarları ---
 
 const invoiceSchema = (id: string, version: number, published_at: string | null) => ({
@@ -1071,12 +1077,49 @@ test("belge türü görünen adlarıyla oluşturulur ve dosyası açılır", asy
   ]);
 });
 
+test("türe alan eklenir, dosya yeni sürüme geçer", async () => {
+  showTypes();
+  const sent: [string, unknown][] = [];
+  routes["POST /v1/schemas"] = (init) => {
+    sent.push(["schema", JSON.parse(init?.body as string)]);
+    return json({ ...schemaVersion, id: "s2" }, 201);
+  };
+  routes["POST /v1/schemas/s2/publish"] = () => json({ ...schemaVersion, id: "s2" });
+  routes[`PATCH /v1/flows/${flow.id}`] = (init) => {
+    sent.push(["flow", JSON.parse(init?.body as string)]);
+    return json(typeFlow);
+  };
+  const edit = { name: tr.types.editOf("Başvuru formu") };
+  await userEvent.click(await screen.findByRole("button", edit));
+  await userEvent.click(screen.getByRole("button", { name: tr.types.addField }));
+  await userEvent.type(screen.getByLabelText(tr.types.field(2)), "Şube");
+  await userEvent.click(screen.getByRole("button", { name: tr.types.save }));
+  await screen.findByText(tr.types.saved("Başvuru formu"));
+  const added = { name: "sube", type: "string", required: false, description: "Şube" };
+  const { definition } = schemaVersion;
+  expect(sent).toEqual([
+    ["schema", { definition: { ...definition, version: 2, fields: [...definition.fields, added] } }],
+    ["flow", { name: "Başvuru formu", active_schema_version_id: "s2" }],
+  ]);
+
+  sent.length = 0;
+  await userEvent.click(await screen.findByRole("button", edit));
+  await userEvent.click(screen.getByRole("button", { name: tr.types.save }));
+  await screen.findByText(tr.types.saved("Başvuru formu"));
+  expect(sent).toEqual([["flow", { name: "Başvuru formu", active_schema_version_id: "s1" }]]);
+});
+
 test("tür dosyası örneklerini gösterir ve yönetici kaldırabilir", async () => {
   showTypes("owner", [taught]);
   routes["DELETE /v1/schemas/s1/examples/o1"] = () => new Response(null, { status: 204 });
   expect(await screen.findByText("ornek.pdf")).toBeTruthy();
   expect(screen.getByText(/1 örnek/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: tr.types.removeOf("ornek.pdf"), hidden: true }));
+  expect(screen.getByText(tr.types.removeWarning("ornek.pdf"))).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: tr.types.cancel }));
+  expect(screen.getByText(/1 örnek/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: tr.types.removeOf("ornek.pdf"), hidden: true }));
+  await userEvent.click(screen.getByRole("button", { name: tr.types.remove }));
   expect(await screen.findByText(/Henüz örnek yok/)).toBeTruthy();
 });
 
