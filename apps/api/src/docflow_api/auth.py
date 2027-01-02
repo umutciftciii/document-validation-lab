@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
-from docflow_core.passwords import verify_password
+from docflow_core.passwords import hash_password, verify_password
 from docflow_core.settings import ApiSettings
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,18 +15,20 @@ from docflow_api.access import (
     EVERYONE,
     SESSION_COOKIE,
     Access,
+    Connection,
     Principal,
     Role,
     csrf_token,
     digest,
 )
 from docflow_api.client_address import client_address
-from docflow_api.errors import invalid, unauthenticated
+from docflow_api.errors import ApiError, invalid, unauthenticated
 from docflow_api.rate_limit import LoginLimiter
 
 logger = logging.getLogger(__name__)
 
 SESSION_LIFETIME = timedelta(hours=12)
+MIN_PASSWORD = 12
 
 
 class LoginRequest(BaseModel):
@@ -35,6 +37,13 @@ class LoginRequest(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(min_length=1, max_length=256)
     tenant_id: UUID | None = None
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
 
 
 class SessionUser(BaseModel):
@@ -55,6 +64,33 @@ class Session(BaseModel):
     expires_at: datetime
 
 
+def check_new_password(password: str, email: str) -> None:
+    if len(password) < MIN_PASSWORD or password.strip().lower() == email:
+        raise invalid(
+            f"Parola en az {MIN_PASSWORD} karakter olmalı ve e-postayla aynı olmamalıdır.",
+            {"min_length": MIN_PASSWORD},
+        )
+
+
+def same_password(connection: Connection, email: str, password_hash: str | None) -> bool:
+    """Parola, denetlendikten sonra değişmiş mi? Hesap satırı kilitliyken sorulur."""
+    row = connection.execute("SELECT password_hash FROM auth_user(%s)", [email]).fetchone()
+    return row is not None and row[0] == password_hash
+
+
+def set_password(connection: Connection, user_id: UUID, password_hash: str) -> datetime:
+    """Her çalışma alanındaki oturumları ve bekleyen sıfırlama bağlantılarını da geçersiz kılar."""
+    row = connection.execute(
+        "UPDATE user_account SET password_hash = %s, sessions_valid_after = clock_timestamp()"
+        " WHERE id = %s RETURNING clock_timestamp()",
+        [password_hash, user_id],
+    ).fetchone()
+    if row is None:
+        raise unauthenticated()
+    changed_at: datetime = row[0]
+    return changed_at
+
+
 def make_router(settings: ApiSettings) -> APIRouter:
     router = APIRouter(prefix="/v1/auth")
 
@@ -66,6 +102,44 @@ def make_router(settings: ApiSettings) -> APIRouter:
             httponly=True,
             samesite="lax",
             secure=settings.cookie_secure,
+        )
+
+    def open_session(
+        connection: Connection,
+        principal: Principal,
+        response: Response,
+        email: str,
+        tenant_name: str,
+        created_at: datetime | None = None,
+    ) -> Session:
+        user_id = principal.actor_id
+        token = secrets.token_urlsafe(32)
+        expires_at = datetime.now(UTC) + SESSION_LIFETIME
+        connection.execute(
+            "DELETE FROM session WHERE user_id = %s AND expires_at < now()", [user_id]
+        )
+        created = connection.execute(
+            "INSERT INTO session (tenant_id, user_id, token_hash, created_at, expires_at)"
+            " VALUES (%(tenant)s, %(user)s, %(hash)s, coalesce(%(created)s, now()), %(expires)s)"
+            " RETURNING id, (SELECT role FROM membership WHERE user_id = %(user)s)",
+            {
+                "tenant": principal.tenant_id,
+                "user": user_id,
+                "hash": digest(token),
+                "created": created_at,
+                "expires": expires_at,
+            },
+        ).fetchone()
+        assert created is not None  # noqa: S101
+        session_id, role = created
+        principal.audit(connection, "session.created", "session", session_id)
+        set_cookie(response, token, SESSION_LIFETIME)
+        return Session(
+            user=SessionUser(id=user_id, email=email),
+            tenant=SessionTenant(id=principal.tenant_id, name=tenant_name),
+            role=role,
+            csrf_token=csrf_token(token),
+            expires_at=expires_at,
         )
 
     @router.post("/login")
@@ -99,35 +173,13 @@ def make_router(settings: ApiSettings) -> APIRouter:
             raise unauthenticated()
         limiter.succeeded(address, email)
 
-        token = secrets.token_urlsafe(32)
-        expires_at = datetime.now(UTC) + SESSION_LIFETIME
         principal = Principal(pool, tenant_id, "user", user_id)
         with principal.transaction() as connection:
-            connection.execute(
-                "DELETE FROM session WHERE user_id = %s AND expires_at < now()", [user_id]
-            )
-            created = connection.execute(
-                "INSERT INTO session (tenant_id, user_id, token_hash, expires_at)"
-                " VALUES (%(tenant)s, %(user)s, %(hash)s, %(expires)s) RETURNING id,"
-                " (SELECT role FROM membership WHERE user_id = %(user)s)",
-                {
-                    "tenant": tenant_id,
-                    "user": user_id,
-                    "hash": digest(token),
-                    "expires": expires_at,
-                },
-            ).fetchone()
-            assert created is not None  # noqa: S101
-            session_id, role = created
-            principal.audit(connection, "session.created", "session", session_id)
-        set_cookie(response, token, SESSION_LIFETIME)
-        return Session(
-            user=SessionUser(id=user_id, email=email),
-            tenant=SessionTenant(id=tenant_id, name=tenants[tenant_id]),
-            role=role,
-            csrf_token=csrf_token(token),
-            expires_at=expires_at,
-        )
+            # Denetim sürerken parola değiştiyse eski parolayla oturum açılmaz.
+            connection.execute("SELECT FROM user_account WHERE id = %s FOR SHARE", [user_id])
+            if not same_password(connection, email, password_hash):
+                raise unauthenticated()
+            return open_session(connection, principal, response, email, tenants[tenant_id])
 
     @router.post("/logout", status_code=204)
     def logout(
@@ -140,6 +192,57 @@ def make_router(settings: ApiSettings) -> APIRouter:
             )
             principal.audit(connection, "session.revoked", "session", principal.session.id)
         set_cookie(response, "", timedelta(0))
+
+    @router.post("/logout-all", status_code=204)
+    def logout_all(
+        response: Response, principal: Annotated[Principal, Depends(Access(None, EVERYONE))]
+    ) -> None:
+        """Kişinin her çalışma alanındaki oturumları; bu oturum da kapanır."""
+        with principal.transaction() as connection:
+            connection.execute(
+                "UPDATE user_account SET sessions_valid_after = clock_timestamp() WHERE id = %s",
+                [principal.actor_id],
+            )
+            principal.audit(connection, "session.revoked_all", "user", principal.actor_id)
+        set_cookie(response, "", timedelta(0))
+
+    @router.post("/password")
+    def change_password(
+        body: PasswordChange,
+        request: Request,
+        response: Response,
+        principal: Annotated[Principal, Depends(Access(None, EVERYONE))],
+    ) -> Session:
+        """Öbür oturumlar düşer; bu tarayıcı yeni bir oturumla devam eder."""
+        session, user_id = principal.session, principal.actor_id
+        assert session is not None  # noqa: S101
+        address = client_address(request, settings.web_key)
+        limiter: LoginLimiter = request.app.state.login_limiter
+        limiter.attempt(address, session.email)
+        with principal.pool.connection() as connection:
+            row = connection.execute(
+                "SELECT password_hash FROM auth_user(%s)", [session.email]
+            ).fetchone()
+        current_hash = None if row is None else row[0]
+        if not verify_password(current_hash, body.current_password):
+            # 401 değil: oturum geçerlidir, arayüz giriş sayfasına göndermemelidir.
+            raise ApiError(403, "FORBIDDEN", "Mevcut parola hatalı.")
+        limiter.succeeded(address, session.email)
+        check_new_password(body.new_password, session.email)
+        if body.new_password == body.current_password:
+            raise invalid("Yeni parola eskisinden farklı olmalıdır.")
+        new_hash = hash_password(body.new_password)
+        with principal.transaction() as connection:
+            connection.execute(
+                "SELECT FROM user_account WHERE id = %s FOR NO KEY UPDATE", [user_id]
+            )
+            if not same_password(connection, session.email, current_hash):
+                raise unauthenticated()
+            changed_at = set_password(connection, user_id, new_hash)
+            principal.audit(connection, "password.changed", "user", user_id)
+            return open_session(
+                connection, principal, response, session.email, session.tenant_name, changed_at
+            )
 
     @router.get("/me")
     def me(principal: Annotated[Principal, Depends(Access(None, EVERYONE))]) -> Session:

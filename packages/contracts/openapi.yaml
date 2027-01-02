@@ -39,6 +39,8 @@ tags:
     description: Olay bildirimleri
   - name: Tenant
     description: Çalışma alanı ayarları
+  - name: Members
+    description: Üyeler ve davetler
   - name: Admin
     description: Denetim kaydı ve kullanım
 
@@ -99,6 +101,145 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Session'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /v1/auth/invitation:
+    post:
+      tags: [Auth]
+      operationId: describeInvitation
+      summary: Davet bağlantısının bilgisi
+      description: |
+        Belirteç adreste değil gövdede taşınır. Geçersiz, süresi dolmuş veya kullanılmış davet 404 döner.
+      x-sprint: 5
+      x-ready: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OneTimeToken'}
+      responses:
+        '200':
+          description: Davet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationInfo'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/auth/invitation/accept:
+    post:
+      tags: [Auth]
+      operationId: acceptInvitation
+      summary: Daveti kabul et
+      description: |
+        Hesabı olan kişi kendi parolasını, olmayan yeni parolasını yazar. Yeni parola en az 12 karakterdir.
+        Oturum açmaz; ardından giriş yapılır.
+      x-sprint: 5
+      x-ready: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TokenAndPassword'}
+      responses:
+        '204': {description: Üye olundu}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /v1/auth/logout-all:
+    post:
+      tags: [Auth]
+      operationId: logoutAll
+      summary: Bütün oturumlarımı kapat
+      description: |
+        Her çalışma alanındaki oturumlar kapanır; bu oturum da.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Kapatıldı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/auth/password:
+    post:
+      tags: [Auth]
+      operationId: changePassword
+      summary: Parolamı değiştir
+      description: |
+        Öbür oturumlar ve bekleyen sıfırlama bağlantıları geçersiz olur; yanıt yeni oturumu ve çerezi taşır.
+        Mevcut parola yanlışsa 403 döner. Yeni parola en az 12 karakterdir.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PasswordChange'}
+      responses:
+        '200':
+          description: Yeni oturum
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Session'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /v1/auth/password-reset:
+    post:
+      tags: [Auth]
+      operationId: describePasswordReset
+      summary: Parola bağlantısının bilgisi
+      description: |
+        Geçersiz, süresi dolmuş veya kullanılmış bağlantı 404 döner.
+      x-sprint: 5
+      x-ready: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OneTimeToken'}
+      responses:
+        '200':
+          description: Bağlantı
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PasswordResetInfo'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/auth/password-reset/accept:
+    post:
+      tags: [Auth]
+      operationId: acceptPasswordReset
+      summary: Bağlantıyla parola belirle
+      description: |
+        Açık oturumların tümü kapanır. Oturum açmaz; ardından giriş yapılır.
+      x-sprint: 5
+      x-ready: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TokenAndPassword'}
+      responses:
+        '204': {description: Parola değişti}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
 
   /v1/api-keys:
     get:
@@ -799,6 +940,226 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
 
+  /v1/members:
+    get:
+      tags: [Members]
+      operationId: listMembers
+      summary: Üyeleri listele
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Üyeler (en yeni önce)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Member'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/members/{user_id}:
+    patch:
+      tags: [Members]
+      operationId: changeMemberRole
+      summary: Üyenin rolünü değiştir
+      description: |
+        Sahip rolünü yalnızca sahip verir veya alır. Son sahibin rolü değişmez (409).
+        Rolü değişen üyenin verdiği bekleyen davetler silinir.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MemberRoleChange'}
+      responses:
+        '200':
+          description: Üye
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Member'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+    delete:
+      tags: [Members]
+      operationId: removeMember
+      summary: Üyeyi çıkar
+      description: |
+        Açık oturumları ve verdiği bekleyen davetler de silinir. API anahtarları çalışma alanınındır, kalır.
+        Son sahip çıkarılamaz (409).
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Çıkarıldı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/members/{user_id}/sessions:
+    delete:
+      tags: [Members]
+      operationId: closeMemberSessions
+      summary: Üyenin oturumlarını kapat
+      description: |
+        Yalnızca bu çalışma alanındaki oturumlar kapanır.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Kapatıldı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/members/{user_id}/password-reset:
+    post:
+      tags: [Members]
+      operationId: createPasswordReset
+      summary: Parola sıfırlama bağlantısı oluştur
+      description: |
+        E-posta gönderilmez; bağlantıyı yönetici iletir ve yeni parolayı kişi kendisi koyar. 1 gün geçerlidir.
+        Kişi başka bir çalışma alanına da üyeyse veya istek kendisi içinse 409 döner.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '201':
+          description: Bağlantı oluşturuldu. `token` yalnızca bu yanıtta görünür.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PasswordResetCreated'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/invitations:
+    get:
+      tags: [Members]
+      operationId: listInvitations
+      summary: Bekleyen davetler
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Davetler (en yeni önce). Belirteç dönmez.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Invitation'}
+                  next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+    post:
+      tags: [Members]
+      operationId: createInvitation
+      summary: Davet oluştur
+      description: |
+        E-posta gönderilmez; bağlantıyı davet eden kişi iletir. Davet 3 gün geçerlidir.
+        Aynı e-postaya yeni davet öncekinin yerine geçer. Kişi zaten üyeyse 409 döner.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InvitationCreate'}
+      responses:
+        '201':
+          description: Davet oluşturuldu. `token` yalnızca bu yanıtta görünür.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationCreated'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/invitations/{invitation_id}:
+    delete:
+      tags: [Members]
+      operationId: revokeInvitation
+      summary: Daveti iptal et
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: invitation_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: İptal edildi}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
   /v1/tenant/settings:
     get:
       tags: [Tenant]
@@ -1083,6 +1444,81 @@ components:
         role: {$ref: '#/components/schemas/Role'}
         csrf_token: {type: string}
         expires_at: {type: string, format: date-time}
+    Member:
+      type: object
+      required: [id, email, role, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/Role'}
+        created_at: {type: string, format: date-time, description: Üye olduğu an}
+    MemberRoleChange:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: {$ref: '#/components/schemas/Role'}
+    Invitation:
+      type: object
+      required: [id, email, role, created_at, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/Role'}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+    InvitationCreate:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        role: {$ref: '#/components/schemas/Role'}
+    InvitationCreated:
+      type: object
+      required: [invitation, token]
+      properties:
+        invitation: {$ref: '#/components/schemas/Invitation'}
+        token: {type: string}
+    OneTimeToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: {type: string, minLength: 1, maxLength: 256}
+    TokenAndPassword:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token: {type: string, minLength: 1, maxLength: 256}
+        password: {type: string, format: password, minLength: 1, maxLength: 256}
+    InvitationInfo:
+      type: object
+      required: [email, role, tenant_name]
+      properties:
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/Role'}
+        tenant_name: {type: string}
+    PasswordChange:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password, minLength: 1, maxLength: 256}
+        new_password: {type: string, format: password, minLength: 1, maxLength: 256}
+    PasswordResetCreated:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token: {type: string}
+        expires_at: {type: string, format: date-time}
+    PasswordResetInfo:
+      type: object
+      required: [email, tenant_name]
+      properties:
+        email: {type: string, format: email}
+        tenant_name: {type: string}
     TenantSettings:
       type: object
       additionalProperties: false
