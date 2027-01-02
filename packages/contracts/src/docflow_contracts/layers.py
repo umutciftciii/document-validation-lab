@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import BinaryIO, Protocol
 
@@ -13,6 +13,7 @@ from docflow_contracts.types import (
     Classification,
     DocumentSchema,
     DocumentText,
+    Example,
     Extraction,
     ValidatedExtraction,
 )
@@ -55,9 +56,16 @@ class ExtractorAdapter(Protocol):
     version: str
 
     def extract(
-        self, text: DocumentText, schema: DocumentSchema, own_ids: Collection[str] = ()
+        self,
+        text: DocumentText,
+        schema: DocumentSchema,
+        own_ids: Collection[str] = (),
+        examples: Sequence[Example] = (),
     ) -> Extraction:
-        """`own_ids`: belgeyi yükleyen kuruluşun kendi numaraları; alıcı ile satıcıyı ayırır."""
+        """`own_ids`: belgeyi yükleyen kuruluşun kendi numaraları; alıcı ile satıcıyı ayırır.
+
+        `examples`: bu şemayla onaylanmış örnekler. Hangisinin benzediğine çıkarıcı karar verir.
+        """
         ...
 
 

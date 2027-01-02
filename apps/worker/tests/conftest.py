@@ -26,7 +26,9 @@ class Model:
                 size = int(self.headers["Content-Length"])
                 model.asked.append(json.loads(self.rfile.read(size)))
                 choice = {"message": {"content": model.content}, "finish_reason": model.finish}
-                body = json.dumps({"choices": [choice]}).encode()
+                plain = {"content": model.content, "stop_type": {"stop": "eos"}.get(model.finish)}
+                shaped = plain if self.path == "/completion" else {"choices": [choice]}
+                body = json.dumps(shaped).encode()
                 self.send_response(model.status)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
