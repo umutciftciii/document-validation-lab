@@ -26,6 +26,7 @@ from docflow_worker.layers.ocr.read_file import (
     lira,
     ordered,
     photo,
+    read_text_layer,
     shrink,
     split_letters,
 )
@@ -317,3 +318,16 @@ def test_onnx_runtime_reports_nothing() -> None:
     with TemporaryFile() as file, TemporaryFile() as output:
         result = run_isolated((sys.executable, "-I", "-c", source), file, output, 20)
     assert result == {"threads": 1}
+
+
+def test_hyphen_at_the_line_end_survives() -> None:
+    """PDFium bölünen kelimenin tiresini denetim karakteri olarak verir."""
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer)
+    canvas.drawString(72, 700, "Talep SA-")
+    canvas.drawString(72, 686, "kodu belgede")
+    canvas.save()
+    (words,) = read_text_layer(buffer.getvalue())
+    assert words is not None
+    assert "\x02" not in json.dumps(words, ensure_ascii=False)
+    assert "-" in "".join(str(word["text"]) for word in words)

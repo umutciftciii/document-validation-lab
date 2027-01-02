@@ -58,6 +58,8 @@ MAX_BROKEN_SHARE = 0.1
 
 # İşaret kutusu aranan görüntü
 MARK_DPI = 200
+# PDFium satır sonunda bölünen kelimenin tiresini bu denetim karakteriyle verir.
+LINE_END_HYPHEN = 2
 # Kutunun içinde bunlardan biri varsa işaret değil, harf veya rakam hanesidir.
 LETTERS = frozenset("0123456789ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWYZabcçdefgğhıijklmnoöpqrsştuüvwyz")
 
@@ -109,6 +111,8 @@ def text_words(page: Any) -> list[Word]:
     for index in range(text.count_chars()):
         code = raw.FPDFText_GetUnicode(text, index)
         letter = chr(code) if 0 < code < 0x110000 and not 0xD800 <= code < 0xE000 else "\ufffd"
+        if code == LINE_END_HYPHEN:
+            letter = "-"
         if letter.isspace() or code == 0:
             flush()
             continue
