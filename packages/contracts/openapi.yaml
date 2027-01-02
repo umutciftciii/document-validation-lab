@@ -500,7 +500,8 @@ paths:
     get:
       tags: [Schemas]
       operationId: listSchemaExamples
-      summary: Şemanın tanıtılmış örneklerini listele
+      summary: Türün tanıtılmış örneklerini listele
+      description: Aynı addaki şemanın bütün sürümlerinde tanıtılan örnekler döner.
       x-sprint: 5
       x-ready: true
       x-scope: schemas:read

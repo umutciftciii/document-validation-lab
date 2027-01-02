@@ -3,10 +3,11 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 
 import { ApiFailure, api, failureMessage } from "@/lib/api";
-import type { SchemaVersion } from "@/lib/contract";
+import type { Flow, SchemaVersion } from "@/lib/contract";
 import {
   hasRepeatedNames,
   toDefinition,
+  toDraft,
   type Entry,
   type Kind,
   type SchemaDraft,
@@ -23,41 +24,50 @@ let lastKey = 0;
 const blank = (): Entry => ({ key: ++lastKey, label: "", kind: "string", required: false });
 
 interface Props {
-  onCreated: (name: string) => void;
+  /** Düzenlenen tür; yoksa yeni tür açılır. */
+  edited?: { flow: Flow; schema: SchemaVersion };
+  onSaved: (name: string) => void;
   onCancel: () => void;
 }
 
-/** Yeni belge türü: şema yayımlanır, aynı adla bir dosya açılır. */
-export function TypeForm({ onCreated, onCancel }: Props) {
+/** Yeni türde şema yayımlanır, aynı adla bir dosya açılır. Düzenlemede dosya yeni sürüme geçer. */
+export function TypeForm({ edited, onSaved, onCancel }: Props) {
   const session = useSession();
   const id = useId();
-  const [draft, setDraft] = useState<SchemaDraft>(() => ({
-    title: "",
-    fields: [blank(), blank(), blank()],
-    table: null,
-  }));
+  const [draft, setDraft] = useState<SchemaDraft>(() =>
+    edited === undefined
+      ? { title: "", fields: [blank(), blank(), blank()], table: null }
+      : toDraft(edited.flow.name, edited.schema.definition),
+  );
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   /** Şema yayımlanıp dosya açılamadıysa yeniden denemede aynı şema kullanılır. */
-  const published = useRef<{ content: string; schema: SchemaVersion } | null>(null);
+  const published = useRef<{ content: string; schema: SchemaVersion } | null>(
+    edited === undefined
+      ? null
+      : { content: contentOf(draft, edited.schema), schema: edited.schema },
+  );
   const { table } = draft;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const definition = toDefinition(draft);
-    if (hasRepeatedNames(definition)) return setFailure(tr.types.repeated);
+    if (hasRepeatedNames(draft)) return setFailure(tr.types.repeated);
     setBusy(true);
     setFailure(null);
+    const definition = toDefinition(draft, edited?.schema.definition);
     const content = JSON.stringify(definition);
     const name = draft.title.trim();
     try {
       if (published.current?.content !== content) {
-        const schema = await api.createSchema(definition, session.csrf_token);
+        const save = edited === undefined ? api.createSchema : api.reviseSchema;
+        const schema = await save(definition, session.csrf_token);
         published.current = { content, schema };
       }
       const active_schema_version_id = published.current.schema.id;
-      await api.createFlow({ name, active_schema_version_id }, session.csrf_token);
-      onCreated(name);
+      const flow = { name, active_schema_version_id };
+      if (edited === undefined) await api.createFlow(flow, session.csrf_token);
+      else await api.updateFlow(edited.flow.id, flow, session.csrf_token);
+      onSaved(name);
     } catch (error) {
       if (handleSignedOut(error)) return;
       const made = published.current?.content === content;
@@ -68,6 +78,12 @@ export function TypeForm({ onCreated, onCancel }: Props) {
 
   return (
     <form className="settings type-form" onSubmit={(event) => void submit(event)}>
+      {edited !== undefined && (
+        <>
+          <h2>{tr.types.editTitle(edited.flow.name)}</h2>
+          <p>{tr.types.editHint}</p>
+        </>
+      )}
       <label htmlFor={`${id}-name`}>{tr.types.name}</label>
       <input
         id={`${id}-name`}
@@ -137,7 +153,7 @@ export function TypeForm({ onCreated, onCancel }: Props) {
       {failure !== null && <Notice kind="error">{failure}</Notice>}
       <span className="actions">
         <button type="submit" className="primary" disabled={busy}>
-          {tr.types.create}
+          {edited === undefined ? tr.types.create : tr.types.save}
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>
           {tr.types.cancel}
@@ -146,6 +162,9 @@ export function TypeForm({ onCreated, onCancel }: Props) {
     </form>
   );
 }
+
+const contentOf = (draft: SchemaDraft, { definition }: SchemaVersion) =>
+  JSON.stringify(toDefinition(draft, definition));
 
 function explain(error: unknown, made: boolean): string {
   if (!(error instanceof ApiFailure)) return failureMessage(error);

@@ -537,6 +537,12 @@ def test_document_type_is_defined_and_taught(page: Page, client: Client) -> None
     )
     expect(folder).to_contain_text("2 alan")
     expect(folder).to_contain_text("Henüz örnek yok")
+    page.get_by_role("button", name="Düzenle: Uçuş evrakı").click()
+    page.get_by_role("button", name="Bilgi ekle").click()
+    page.get_by_label("3. bilginin adı").fill("Koltuk")
+    page.get_by_role("button", name="Değişiklikleri kaydet").click()
+    expect(page.get_by_role("status")).to_contain_text("Uçuş evrakı güncellendi")
+    expect(folder).to_contain_text("3 alan")
     folder.get_by_role("link", name="Örnek yükle").click()
     expect(page.get_by_role("heading", name="Uçuş evrakı")).to_be_visible()
 

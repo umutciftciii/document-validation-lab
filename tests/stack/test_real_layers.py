@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from docflow_core.seed import demo_id
@@ -94,19 +95,44 @@ def test_document_that_only_mentions_an_invoice_is_not_extracted(
     )
 
 
-def test_schema_added_later_reads_its_own_document_type(client: Client, admin: Admin) -> None:
-    """Faturaya özel kod olmadan: irsaliye şeması eklenir ve irsaliye okunur."""
+def test_schema_added_later_reads_its_own_document_type(client: Client) -> None:
+    """Faturaya özel kod olmadan: irsaliye şeması eklenir, irsaliye okunur ve örnek olur.
+
+    Örnekten sonra eklenen alan boş kalmaz; örneğin bildiği alan örnekle okunur.
+    """
+    session = client.session(A)
     flow = f"/v1/flows/{demo_id(A, 'flow')}"
-    schema = publish(client, named(WAYBILL))
-    for version in (schema, ORIGINAL):
-        body = {"active_schema_version_id": version}
-        assert client.call("PATCH", flow, client.session(A), body).status_code == 200
-        if version == schema:
-            document = upload(client, make_waybill()[0])
-            assert finished(client, document, READY)["document_type"] == "waybill"
-    cells = flat(get(client, document, "result").json())
-    assert cells["waybill_number"]["value"] == "SYN-IRS-0001"
-    assert cells["shipped_at"]["value"] is None  # belgede tarih yok
+    first = named(WAYBILL)
+    schema = publish(client, first)
+    try:
+        cells = read_waybill(client, flow, schema)
+        assert cells["waybill_number"]["value"] == "SYN-IRS-0001"
+        assert cells["shipped_at"]["value"] is None  # belgede tarih yok
+
+        document = client.call("GET", "/v1/documents?limit=1", session).json()["items"][0]["id"]
+        approval = {"action": "approve", "expected_revision": 1}
+        review = client.call("PATCH", f"/v1/reviews/{document}", session, approval)
+        assert review.status_code == 200, review.text
+        taught = client.call(
+            "POST", f"/v1/schemas/{schema}/examples", session, {"document_id": document}
+        )
+        assert taught.status_code == 201, taught.text
+        added = {"name": "koli", "type": "decimal", "required": False, "description": "Koli"}
+        second = first | {"version": 2, "fields": [*first["fields"], added]}
+        cells = read_waybill(client, flow, publish(client, second), "Araç: 34 SYN 01")
+        assert cells["waybill_number"]["value"] == "SYN-IRS-0001"
+        assert float(cells["koli"]["value"]) == 12
+    finally:
+        back = {"active_schema_version_id": ORIGINAL}
+        assert client.call("PATCH", flow, session, back).status_code == 200
+
+
+def read_waybill(client: Client, flow: str, schema: str, *lines: str) -> dict[str, Any]:
+    body = {"active_schema_version_id": schema}
+    assert client.call("PATCH", flow, client.session(A), body).status_code == 200
+    document = upload(client, make_waybill(*lines)[0])
+    assert finished(client, document, READY)["document_type"] == "waybill"
+    return flat(get(client, document, "result").json())
 
 
 def plain(value: object, kind: str) -> object:

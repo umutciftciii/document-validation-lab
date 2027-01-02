@@ -6,7 +6,8 @@ import json
 
 import pytest
 from docflow_contracts.layers import ExtractionInvalid, LayerUnavailable
-from docflow_contracts.types import Example, FieldValue
+from docflow_contracts.types import DocumentSchema, Example, FieldValue
+from docflow_worker.jobs import carried
 from docflow_worker.layers.extraction.examples import answer, nearest, question
 from docflow_worker.layers.extraction.hybrid import layout_text
 from docflow_worker.layers.extraction.local import LocalExtractor
@@ -19,7 +20,10 @@ LAYOUT = layout_text(Reading(read()))
 
 
 def example(layout: str = LAYOUT, **values: FieldValue) -> Example:
-    return Example(layout=layout, fields=values, tables={})
+    fields = {field.name: FieldValue.missing("not_found") for field in SCHEMA.fields}
+    return Example(
+        layout=layout, fields=fields | values, tables={table.name: [] for table in SCHEMA.tables}
+    )
 
 
 def test_similar_example_is_shown_to_the_model(model: Model) -> None:
@@ -38,6 +42,48 @@ def test_value_of_the_example_cannot_enter_the_result(model: Model) -> None:
     shown = example(supplier_name=FieldValue(value="Başka Belgenin Satıcısı A.Ş."))
     result = LocalExtractor(model.url).extract(read(), SCHEMA, (), [shown])
     assert result.fields["supplier_name"].value != "Başka Belgenin Satıcısı A.Ş."
+
+
+def test_field_added_after_teaching_is_read_without_the_example(model: Model) -> None:
+    """Örnek yeni alanı boş gösterseydi model onu hep boş bırakırdı."""
+    model.content = json.dumps(ANSWER)
+    shown = example()
+    del shown.fields["total"]
+    result = LocalExtractor(model.url).extract(read(), SCHEMA, (), [shown])
+    assert result.fields["total"].value == "20960.90"
+    assert set(result.fields) == {field.name for field in SCHEMA.fields}
+    taught, plain = model.asked
+    assert '"total"' not in taught["prompt"]
+    assert "messages" in plain
+
+
+def test_example_of_an_old_version_keeps_what_still_fits() -> None:
+    def version(fields: dict[str, str], columns: dict[str, str]) -> DocumentSchema:
+        listed = [
+            [{"name": name, "type": kind, "required": False} for name, kind in group.items()]
+            for group in (fields, columns)
+        ]
+        table = {"name": "satirlar", "required": False, "columns": listed[1]}
+        return DocumentSchema.model_validate(
+            {
+                "name": "form",
+                "version": 1,
+                "document_type": "form",
+                "fields": listed[0],
+                "tables": [table],
+                "rules": [],
+            }
+        )
+
+    cell = FieldValue(value="1")
+    old = version({"ad": "string", "gun": "string", "eski": "string"}, {"a": "string"})
+    shown = Example(
+        layout="x", fields=dict.fromkeys(("ad", "gun", "eski"), cell), tables={"satirlar": []}
+    )
+    same = carried(shown, old, version({"ad": "string", "gun": "date"}, {"a": "string"}))
+    assert (set(same.fields), set(same.tables)) == ({"ad"}, {"satirlar"})
+    wider = carried(shown, old, version({"yeni": "string"}, {"a": "string", "b": "string"}))
+    assert (wider.fields, wider.tables) == ({}, {})
 
 
 def test_unknown_design_is_read_without_examples(model: Model) -> None:
