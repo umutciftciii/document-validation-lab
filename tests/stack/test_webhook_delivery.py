@@ -21,7 +21,7 @@ from playwright.sync_api import Page, expect
 
 from tests.certificates import write_certificate
 
-from .client import SPEC, A, Client, readable_pdf
+from .client import SPEC, A, Client, assert_matches_contract, readable_pdf
 from .conftest import PROJECT, ROOT, Stack, eventually
 from .test_e2e import browser, page
 from .test_processing import Admin, finished, upload
@@ -100,6 +100,56 @@ def test_signed_request_reaches_the_receiver(client: Client, stack: Stack) -> No
         assert client.call("GET", path, key).json()["status"] == "approved"
 
 
+def signers(entry: dict[str, Any], *secrets: str) -> list[bool]:
+    """Her anahtar için: alıcı bu isteği doğrulayabilir mi?"""
+    headers = entry["headers"]
+    signed = f"{headers['X-DocFlow-Timestamp']}.{entry['body']}".encode()
+    found = headers["X-DocFlow-Signature"].split(",")
+    return [
+        f"v1={hmac.new(key.encode(), signed, hashlib.sha256).hexdigest()}" in found
+        for key in secrets
+    ]
+
+
+def test_renewed_secret_overlaps_with_the_old_one(client: Client, admin: Admin) -> None:
+    """TEC-106: geçişte iki anahtar, süre dolunca veya anahtar sızınca yalnızca yenisi imzalar."""
+    created = create(client, url=OK)
+    webhook, first = created["webhook"]["id"], created["secret"]
+
+    def renew(keep: bool) -> dict[str, Any]:
+        response = client.call(
+            "POST",
+            f"/v1/webhooks/{webhook}/secret",
+            client.session(A, "developer"),
+            {"keep_previous": keep},
+        )
+        assert response.status_code == 201
+        assert_matches_contract(response, SPEC["paths"]["/v1/webhooks/{webhook_id}/secret"]["post"])
+        renewed: dict[str, Any] = response.json()
+        return renewed
+
+    def last_request(count: int) -> dict[str, Any]:
+        finished(client, upload(client, readable_pdf()))
+        (entry,) = requests(settled(client, webhook, count)[-1]["event_id"])
+        return entry
+
+    second = renew(keep=True)
+    assert second["webhook"]["previous_secret_expires_at"] is not None
+    assert signers(last_request(1), first, second["secret"]) == [True, True]
+    admin.execute("UPDATE webhook_endpoint SET previous_secret_expires_at = now()")
+    (listed,) = client.call("GET", "/v1/webhooks", client.session(A)).json()["items"]
+    assert listed["previous_secret_expires_at"] is None
+    assert signers(last_request(2), first, second["secret"]) == [False, True]
+    third = renew(keep=False)
+    assert third["webhook"]["previous_secret_expires_at"] is None
+    assert signers(last_request(3), second["secret"], third["secret"]) == [False, True]
+    audit = admin.execute(
+        "SELECT metadata FROM audit_event WHERE object_id = %s AND action = %s ORDER BY created_at",
+        [webhook, "webhook.secret_rotated"],
+    ).fetchall()
+    assert audit == [({"keep_previous": True},), ({"keep_previous": False},)]
+
+
 def test_target_is_managed_in_the_browser(client: Client, page: Page) -> None:
     missing = "https://alici.test:8443/404"
     page.get_by_role("link", name="Ayarlar").click()
@@ -109,6 +159,9 @@ def test_target_is_managed_in_the_browser(client: Client, page: Page) -> None:
         page.get_by_role("button", name="Hedef ekle").click()
         secret = page.get_by_label(f"İmza anahtarı: {url}").input_value()
         assert secret.startswith("whsec_")
+    page.get_by_role("button", name=f"Anahtarı yenile: {OK}").click()
+    page.get_by_role("button", name="Yeni anahtar üret").click()
+    expect(page.get_by_text("anına kadar geçerli")).to_be_visible()
     document = upload(client, readable_pdf())
     finished(client, document)
     for target in client.call("GET", "/v1/webhooks", client.session(A)).json()["items"]:

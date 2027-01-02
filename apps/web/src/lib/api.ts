@@ -174,6 +174,8 @@ export const api = {
     post<WebhookCreated>("/v1/webhooks", webhook, csrfToken),
   deleteWebhook: (id: string, csrfToken: string) =>
     request<void>(webhookPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } }),
+  rotateWebhookSecret: (id: string, keep_previous: boolean, csrfToken: string) =>
+    post<WebhookCreated>(`${webhookPath(id)}/secret`, { keep_previous }, csrfToken),
   deliveries: async (id: string, signal: AbortSignal) => {
     const path = `${webhookPath(id)}/deliveries?limit=50`;
     return (await request<Page<WebhookDelivery>>(path, { signal })).items;

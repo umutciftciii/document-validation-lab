@@ -300,6 +300,9 @@ CASES = {
     ("GET", "/v1/webhooks"): Case(200),
     ("POST", "/v1/webhooks"): Case(201, body=WEBHOOK),
     ("DELETE", "/v1/webhooks/{webhook_id}"): Case(204, target=webhook),
+    ("POST", "/v1/webhooks/{webhook_id}/secret"): Case(
+        201, target=webhook, body={"keep_previous": True}
+    ),
     ("GET", "/v1/webhooks/{webhook_id}/deliveries"): Case(200, target=webhook),
 }
 OPERATIONS = {
