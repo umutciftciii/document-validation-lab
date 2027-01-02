@@ -10,6 +10,7 @@ import { tr } from "@/messages/tr";
 import example from "../../../../packages/contracts/examples/result.needs-review.json";
 import nothing from "../../../../packages/contracts/examples/result.nothing-extracted.json";
 import { Account } from "./account";
+import { ApiKeys } from "./api-keys";
 import { DocumentList, merge } from "./document-list";
 import { DocumentView } from "./document-view";
 import { FlowSettings } from "./flow-settings";
@@ -18,6 +19,7 @@ import { Members } from "./members";
 import { SessionProvider } from "./session";
 import { SettingsForm } from "./settings-form";
 import { TokenForm } from "./token-form";
+import { Webhooks } from "./webhooks";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -694,6 +696,159 @@ test("yönetici olmayana üyeler sorulmaz", async () => {
   expect(await screen.findByText(tr.members.readOnly)).toBeTruthy();
   expect(calls.some(({ key }) => key === "GET /v1/members")).toBe(false);
   expect(screen.queryByRole("link", { name: tr.members.title })).toBeNull();
+});
+
+// --- API anahtarları ---
+
+const apiKey = (id: string, update = {}) => ({
+  id,
+  name: `Anahtar ${id}`,
+  prefix: `dfk_${id}`,
+  scopes: ["documents:read"],
+  created_by: "a@demo.example",
+  created_at: "2027-01-01T00:00:00Z",
+  expires_at: null,
+  revoked_at: null,
+  last_used_at: null,
+  ...update,
+});
+
+function showKeys(role: Session["role"] = "owner") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/api-keys"] = () =>
+    json({
+      items: [
+        apiKey("k1"),
+        apiKey("k2", { expires_at: "2020-01-01T00:00:00Z" }),
+        apiKey("k3", { revoked_at: "2027-01-01T00:00:00Z", created_by: null }),
+      ],
+      next_cursor: null,
+    });
+  render(
+    <SessionProvider>
+      <ApiKeys />
+    </SessionProvider>,
+  );
+}
+
+test("anahtar seçilen izinlerle açılır ve gizli değeri bir kez görünür", async () => {
+  showKeys();
+  await userEvent.type(await screen.findByLabelText(tr.apiKeys.name), " Muhasebe ");
+  await userEvent.click(screen.getByLabelText(tr.scope["documents:write"]));
+  await userEvent.selectOptions(screen.getByLabelText(tr.apiKeys.lifetime), tr.apiKeys.unlimited);
+  routes["POST /v1/api-keys"] = () =>
+    json({ api_key: apiKey("k4", { name: "Muhasebe" }), secret: "dfk_k4.gizli" }, 201);
+  await press(tr.apiKeys.create);
+  const secret = await screen.findByLabelText<HTMLInputElement>(tr.apiKeys.secretOf("Muhasebe"));
+  expect(secret.value).toBe("dfk_k4.gizli");
+  expect(body("POST /v1/api-keys")).toEqual({
+    name: "Muhasebe",
+    scopes: ["documents:read", "results:read", "flows:read"],
+    expires_at: null,
+  });
+  await press(tr.apiKeys.revokeOf("Anahtar k1"));
+  routes["DELETE /v1/api-keys/k1"] = () => new Response(null, { status: 204 });
+  expect(calls.some(({ key }) => key.startsWith("DELETE"))).toBe(false);
+  await press(tr.apiKeys.revokeConfirm);
+  expect(await screen.findByText(tr.apiKeys.revoked("Anahtar k1"))).toBeTruthy();
+  expect(screen.queryByDisplayValue("dfk_k4.gizli")).toBeNull();
+});
+
+test("süresi dolan ve iptal edilen anahtar ayrı durur, iptal edilemez", async () => {
+  showKeys();
+  expect(await screen.findByText(tr.apiKeys.closed(2))).toBeTruthy();
+  expect(screen.getByRole("button", { name: tr.apiKeys.revokeOf("Anahtar k1") })).toBeTruthy();
+  for (const id of ["k2", "k3"])
+    expect(screen.queryByRole("button", { name: tr.apiKeys.revokeOf(`Anahtar ${id}`) })).toBeNull();
+});
+
+test("geliştirici anahtarları göremez", async () => {
+  showKeys("developer");
+  expect(await screen.findByText(tr.apiKeys.readOnly)).toBeTruthy();
+  expect(calls.some(({ key }) => key === "GET /v1/api-keys")).toBe(false);
+});
+
+// --- Webhook'lar ---
+
+const hook = {
+  id: "w1",
+  url: "https://alici.example/olay",
+  subscribed_events: ["document.approved"],
+  enabled: true,
+  created_at: "2027-01-01T00:00:00Z",
+};
+const delivery = (id: string, update: object) => ({
+  id,
+  event_id: "e1",
+  document_id: "d1",
+  event_type: "document.approved",
+  attempt: 1,
+  status: "delivered",
+  http_status: null,
+  error: null,
+  next_retry_at: null,
+  created_at: "2027-01-01T00:00:00Z",
+  ...update,
+});
+
+function showWebhooks(role: Session["role"] = "developer") {
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/webhooks"] = () => json({ items: [hook], next_cursor: null });
+  render(
+    <SessionProvider>
+      <Webhooks />
+    </SessionProvider>,
+  );
+}
+
+test("hedef seçilen olaylarla eklenir, imza anahtarı bir kez görünür", async () => {
+  showWebhooks();
+  const url = "https://yeni.example/olay";
+  await userEvent.type(await screen.findByLabelText(tr.webhooks.url), url);
+  await userEvent.click(screen.getByLabelText(tr.webhookEvent["document.failed"]));
+  routes["POST /v1/webhooks"] = () => error(409, "INVALID_STATE");
+  await press(tr.webhooks.create);
+  expect((await screen.findByRole("alert")).textContent).toContain(tr.webhooks.full);
+  routes["POST /v1/webhooks"] = () =>
+    json({ webhook: { ...hook, id: "w2", url }, secret: "whsec_gizli" }, 201);
+  await press(tr.webhooks.create);
+  const secret = await screen.findByLabelText<HTMLInputElement>(tr.webhooks.secretOf(url));
+  expect(secret.value).toBe("whsec_gizli");
+  expect(body("POST /v1/webhooks")).toEqual({
+    url,
+    subscribed_events: ["document.needs_review", "document.approved", "document.rejected"],
+  });
+});
+
+test("teslimatlar nedeniyle gösterilir; hedef onaydan sonra kaldırılır", async () => {
+  showWebhooks();
+  routes["GET /v1/webhooks/w1/deliveries"] = () =>
+    json({
+      items: [
+        delivery("t3", { status: "pending", attempt: 3, next_retry_at: "2027-01-01T00:05:00Z" }),
+        delivery("t2", { status: "failed", attempt: 2, error: "timeout" }),
+        delivery("t1", { status: "failed", http_status: 503 }),
+      ],
+      next_cursor: "daha",
+    });
+  await press(tr.webhooks.deliveriesOf(hook.url));
+  expect(await screen.findByText(tr.deliveryError.timeout)).toBeTruthy();
+  expect(screen.getByText(tr.webhooks.answered(503))).toBeTruthy();
+  expect(screen.getByText(/^En erken/)).toBeTruthy();
+  const links = screen.getAllByRole("link", { name: tr.webhookEvent["document.approved"] });
+  expect(links[0]?.getAttribute("href")).toBe("/belgeler/d1");
+  await press(tr.webhooks.removeOf(hook.url));
+  expect(calls.some(({ key }) => key.startsWith("DELETE"))).toBe(false);
+  routes["DELETE /v1/webhooks/w1"] = () => new Response(null, { status: 204 });
+  await press(tr.webhooks.removeConfirm);
+  expect(await screen.findByText(tr.webhooks.removed(hook.url))).toBeTruthy();
+});
+
+test("inceleyen webhook'ları göremez", async () => {
+  showWebhooks("reviewer");
+  expect(await screen.findByText(tr.webhooks.readOnly)).toBeTruthy();
+  expect(calls.some(({ key }) => key === "GET /v1/webhooks")).toBe(false);
+  expect(screen.queryByRole("link", { name: tr.webhooks.title })).toBeNull();
 });
 
 test("parola değişince sonraki istek yeni CSRF belirtecini taşır", async () => {
