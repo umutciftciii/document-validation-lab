@@ -116,6 +116,18 @@ test("alan seçilince kaynağı işaretlenir", async () => {
   expect([left, top, width, height]).toEqual(["50%", "25%", "25%", "25%"]);
 });
 
+test("XML dosyasında görüntü yerine alanın dosyadaki yeri gösterilir", async () => {
+  const result = structuredClone(example) as unknown as ExtractionResult;
+  const excerpt = "cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount: 120.00";
+  result.fields.total!.evidence = { source: "structured", page: null, bbox: null, excerpt };
+  showDocument(result, { mime_type: "application/xml", page_count: null });
+  const viewer = await screen.findByRole("region", { name: tr.document.xml });
+  expect(within(viewer).getByText(tr.document.xmlSelect)).toBeTruthy();
+  expect(screen.queryByRole("img")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /Vergiler dahil toplam/ }));
+  expect(within(viewer).getByText(excerpt)).toBeTruthy();
+});
+
 test("belgedeki kutuya basınca alan seçilir", async () => {
   showDocument();
   await screen.findByRole("region", { name: tr.document.fields });
@@ -416,6 +428,14 @@ test("yarıda kalan yükleme aynı anahtarla yinelenir", async () => {
   expect(headers).toHaveLength(2);
   expect(headers[0]!["Idempotency-Key"]).toBe(headers[1]!["Idempotency-Key"]);
   expect(headers[0]!["X-CSRF-Token"]).toBe("belirtec");
+});
+
+test("e-Fatura XML'i gönderilir", async () => {
+  showList();
+  await screen.findByText(tr.documents.empty);
+  const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+  await userEvent.upload(input, file("fatura.xml", "text/xml"));
+  await waitFor(() => expect(calls.some(({ key }) => key === "POST /v1/documents")).toBe(true));
 });
 
 test("desteklenmeyen dosya gönderilmez", async () => {

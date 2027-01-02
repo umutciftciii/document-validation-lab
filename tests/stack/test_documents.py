@@ -116,6 +116,8 @@ def test_type_comes_from_content(
         ({"content": b"merhaba"}, (422, "DOCUMENT_UNSUPPORTED")),
         ({"content": b"<html>%PDF-1.7"}, (422, "DOCUMENT_UNSUPPORTED")),
         ({"content": b"PK\x03\x04" + bytes(64)}, (422, "DOCUMENT_UNSUPPORTED")),
+        ({"content": b"<Invoice/>", "mime_type": "text/xml"}, (422, "DOCUMENT_UNSUPPORTED")),
+        ({"content": b"<?xml version='1.0'?><a/>"}, (422, "DOCUMENT_UNSUPPORTED")),  # beyan: PDF
         ({"content": PNG}, (422, "DOCUMENT_UNSUPPORTED")),  # beyan: application/pdf
         ({"mime_type": "text/html"}, (422, "DOCUMENT_UNSUPPORTED")),
         ({"content": PDF.ljust(LIMIT + 1, b" ")}, (413, "FILE_TOO_LARGE")),

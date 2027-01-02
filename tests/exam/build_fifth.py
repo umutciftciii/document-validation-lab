@@ -45,8 +45,17 @@ LABELS: dict[str, tuple[str, ...]] = {
 class Fifth(Fourth):
     seed = 20270105
     vocabulary = LABELS
-    skeletons = ("pano", "cerceve", "merdiven", "imza", "yatay", "ortaad", "ciftband", "sutunlu")
-    suppliers = (
+    skeletons: tuple[str, ...] = (
+        "pano",
+        "cerceve",
+        "merdiven",
+        "imza",
+        "yatay",
+        "ortaad",
+        "ciftband",
+        "sutunlu",
+    )
+    suppliers: tuple[str, ...] = (
         "Kaf Dağı Madeni Yağlar Üretim ve Pazarlama Ltd. Şti.",
         "RÜZGÂR GÜLÜ ENERJİ SİSTEMLERİ A.Ş.",
         "Ayna Ayna Kuaför Malzemeleri Tic. Ltd. Şti.",

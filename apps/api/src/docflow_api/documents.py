@@ -44,9 +44,17 @@ SIGNATURES = {
     b"\xff\xd8\xff": "image/jpeg",
     b"\x89PNG\r\n\x1a\n": "image/png",
 }
+# XML bildirimi olmayan e-Fatura dosyaları da vardır; onları UBL ad alanı tanıtır.
+XML_HEAD = 4096
+BOM = b"\xef\xbb\xbf"
+UBL = b"urn:oasis:names:specification:ubl:"
 # Tarayıcının veya istemcinin türü bilmediği durumlar; karar yine imzaya göredir.
 UNDECLARED = {"", "application/octet-stream"}
-ALIASES = {"image/jpg": "image/jpeg", "application/x-pdf": "application/pdf"}
+ALIASES = {
+    "image/jpg": "image/jpeg",
+    "application/x-pdf": "application/pdf",
+    "text/xml": "application/xml",
+}
 
 type DocumentStatus = Literal[
     "queued", "processing", "needs_review", "approved", "rejected", "failed"
@@ -117,6 +125,13 @@ def clean_filename(name: str) -> str:
     return name[:255] or "belge"
 
 
+def signature(head: bytes) -> str | None:
+    text = head.removeprefix(BOM).lstrip()
+    if text.startswith(b"<?xml") or (text.startswith(b"<") and UBL in text):
+        return "application/xml"
+    return next((m for s, m in SIGNATURES.items() if head.startswith(s)), None)
+
+
 def inspect(part: UploadFile, flow_id: UUID) -> Upload:
     file = part.file
     size = file.seek(0, 2)
@@ -125,11 +140,12 @@ def inspect(part: UploadFile, flow_id: UUID) -> Upload:
     if size == 0:
         raise invalid("Dosya boş.")
     file.seek(0)
-    head = file.read(16)
-    mime_type = next((m for s, m in SIGNATURES.items() if head.startswith(s)), None)
+    mime_type = signature(file.read(XML_HEAD))
     declared = (part.content_type or "").partition(";")[0].strip().lower()
     if mime_type is None:
-        raise ApiError(422, "DOCUMENT_UNSUPPORTED", "Yalnızca PDF, JPEG ve PNG desteklenir.")
+        raise ApiError(
+            422, "DOCUMENT_UNSUPPORTED", "Yalnızca PDF, JPEG, PNG ve e-Fatura XML'i desteklenir."
+        )
     if declared not in UNDECLARED and ALIASES.get(declared, declared) != mime_type:
         raise ApiError(422, "DOCUMENT_UNSUPPORTED", "Dosya türü içeriğiyle uyuşmuyor.")
     file.seek(0)
