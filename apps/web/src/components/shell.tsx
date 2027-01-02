@@ -28,17 +28,21 @@ export function Shell({ children }: { children: ReactNode }) {
   const session = useSession();
   const { flows, flowId, choose, openFlowId } = useFiling();
   const settings = SECTIONS.some(({ href }) => href === path);
+  const types = path === "/turler";
   const inDocument = path.startsWith("/belgeler/");
   const current = inDocument ? openFlowId : flowId;
-  const tone = settings ? "tone-plain" : toneOf(flows, current);
+  const tone = settings || types ? "tone-plain" : toneOf(flows, current);
 
   return (
     <div className={`shell ${tone}`}>
       <header className="cabinet">
         <Brand />
         <nav className="menu" aria-label={tr.shell.menu}>
-          <Link href="/" aria-current={settings ? undefined : "page"} onClick={() => choose(null)}>
+          <Link href="/" aria-current={settings || types ? undefined : "page"} onClick={() => choose(null)}>
             {tr.documents.title}
+          </Link>
+          <Link href="/turler" aria-current={types ? "page" : undefined}>
+            {tr.types.menu}
           </Link>
           <Link href="/ayarlar" aria-current={settings ? "page" : undefined}>
             {tr.settings.title}
@@ -66,7 +70,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 key={id ?? ""}
                 href="/"
                 className={`tab ${toneOf(flows, id)}`}
-                aria-current={id === current ? "true" : undefined}
+                aria-current={id === current && !types ? "true" : undefined}
                 onClick={() => choose(id)}
               >
                 {name}

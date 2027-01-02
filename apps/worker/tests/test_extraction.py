@@ -905,3 +905,22 @@ def test_door_number_in_the_address_is_not_the_invoice_number() -> None:
     assert (number.value, number.missing_reason) == (None, "extraction_failed")
     result = assemble(ANSWER, read(drawing), SCHEMA)
     assert result.fields["invoice_number"].value == "ORN2026000004883"
+
+
+def test_value_split_over_two_lines_is_joined() -> None:
+    """Dar sütunda tarih ve kod tireden bölünür; komşu sütunun sayısı karışmaz."""
+    drawing = """
+Belge      Yükleme    Talep
+18-01-     20-02-     SA-
+2026       2025       28915
+Sok. 12
+"""
+    reading = Reading(read(drawing))
+    first, second = reading.find_date("2026-01-18"), reading.find_date("2025-02-20")
+    assert first
+    assert second
+    assert (first.value, first.raw_value) == ("2026-01-18", "18-01- 2026")
+    assert second.value == "2025-02-20"
+    assert reading.find_date("2025-01-18") is None
+    code = reading.find_text("SA- 28915")[0][1]
+    assert reading.text_value(code).value == "SA-28915"

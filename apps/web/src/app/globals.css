@@ -1077,3 +1077,137 @@ input[aria-invalid="true"] {
     color: var(--soft);
   }
 }
+
+/* Belge türleri: her tür, sekmesi ve içindeki kâğıdı görünen bir dosyadır. */
+.types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 26px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  isolation: isolate;
+}
+.type {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  justify-items: start;
+  align-content: start;
+  gap: 8px;
+  min-height: 226px;
+  margin-top: 26px;
+  padding: 24px;
+  border-radius: 0 18px 18px 18px;
+  background: var(--tone);
+}
+.type::before {
+  content: "";
+  position: absolute;
+  top: -26px;
+  left: 0;
+  width: 52%;
+  height: 27px;
+  border-radius: 14px 14px 0 0;
+  background: var(--tone);
+}
+.type::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -17px;
+  right: 7%;
+  width: 36%;
+  height: 40px;
+  border-radius: 5px;
+  background: var(--ground);
+  transform: rotate(1.5deg);
+}
+.type h2 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.type p {
+  margin: 0;
+}
+.type summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.type details ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.type details li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.type details a {
+  color: inherit;
+}
+.type .action {
+  align-self: end;
+  margin-top: 8px;
+  padding: 11px 22px;
+  border-radius: 12px;
+  background: var(--ground);
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+.type .action:hover {
+  background: var(--plum);
+  color: #fff;
+}
+.steps {
+  display: grid;
+  gap: 8px;
+}
+.steps ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 22px;
+}
+.type-form {
+  max-width: 820px;
+}
+.type-form > input,
+.type-form fieldset {
+  width: 100%;
+}
+.type-form fieldset {
+  justify-items: start;
+  gap: 8px;
+}
+.entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.entry > input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.teach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--ground);
+}
+.teach p {
+  margin: 0;
+}

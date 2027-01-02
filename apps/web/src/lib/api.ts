@@ -3,6 +3,7 @@ import type {
   ApiKeyCreate,
   ApiKeyCreated,
   DocumentAccepted,
+  DocumentSchemaDefinition,
   DocumentRecord,
   DocumentStatus,
   ErrorBody,
@@ -22,6 +23,7 @@ import type {
   ReviewChange,
   ReviewRequest,
   Role,
+  SchemaExample,
   SchemaVersion,
   Session,
   TenantSettings,
@@ -105,6 +107,8 @@ export interface Credentials {
 export const documentPath = (id: string) => `/v1/documents/${encodeURIComponent(id)}`;
 const memberPath = (id: string) => `/v1/members/${encodeURIComponent(id)}`;
 const webhookPath = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`;
+const examplesPath = (schemaId: string) =>
+  `/v1/schemas/${encodeURIComponent(schemaId)}/examples`;
 const reviewPath = (id: string) => `/v1/reviews/${encodeURIComponent(id)}`;
 export const pagePath = (id: string, page: number) => `${documentPath(id)}/pages/${page}`;
 
@@ -178,6 +182,23 @@ export const api = {
     const found = await all<SchemaVersion>("/v1/schemas", signal);
     return found.filter(({ published_at }) => published_at !== null);
   },
+  /** Taslak açıp hemen yayımlar; yayımlanan sürüm artık değişmez. */
+  createSchema: async (definition: DocumentSchemaDefinition, csrfToken: string) => {
+    const draft = await post<SchemaVersion>("/v1/schemas", { definition }, csrfToken);
+    return request<SchemaVersion>(`/v1/schemas/${encodeURIComponent(draft.id)}/publish`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrfToken },
+    });
+  },
+  examples: (schemaId: string, signal: AbortSignal) =>
+    all<SchemaExample>(examplesPath(schemaId), signal),
+  addExample: (schemaId: string, documentId: string, csrfToken: string) =>
+    post<SchemaExample>(examplesPath(schemaId), { document_id: documentId }, csrfToken),
+  removeExample: (schemaId: string, id: string, csrfToken: string) =>
+    request<void>(`${examplesPath(schemaId)}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
   createFlow: (flow: FlowCreate, csrfToken: string) =>
     request<Flow>("/v1/flows", {
       method: "POST",
