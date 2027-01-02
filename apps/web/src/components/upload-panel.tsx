@@ -27,10 +27,17 @@ function problem(file: File): string | null {
   return file.size === 0 ? tr.error.DOCUMENT_REJECTED : null;
 }
 
-export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
+interface UploadPanelProps {
+  /** Açık dosya; seçiliyse belge oraya yüklenir. */
+  folder: string | null;
+  onUploaded: () => void;
+}
+
+export function UploadPanel({ folder, onUploaded }: UploadPanelProps) {
   const { csrf_token } = useSession();
   const [flows, setFlows] = useState<Flow[] | null>(null);
-  const [flowId, setFlowId] = useState("");
+  const [chosen, setChosen] = useState("");
+  const flowId = folder ?? chosen;
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -46,7 +53,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
         const active = items.filter((flow) => flow.status === "active");
         setFailure(null);
         setFlows(active);
-        setFlowId(active[0]?.id ?? "");
+        setChosen(active[0]?.id ?? "");
       },
       (error: unknown) => {
         if (!controller.signal.aborted && !handleSignedOut(error)) setFailure(failureMessage(error));
@@ -115,14 +122,21 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
         onDragLeave={() => setOver(false)}
         onDrop={flowId ? drop : (event) => event.preventDefault()}
       >
+        <svg viewBox="0 0 74 64" width="74" height="64" aria-hidden="true">
+          <path className="back" d="M8 12h24l7 8h27v40H8z" />
+          <path className="sheet" d="M20 2h28l8 8v38H20z" />
+          <path className="corner" d="M48 2v8h8z" />
+          <path className="front" d="M8 28h58v34H8z" />
+          <path className="arrow" d="M37 55V39M30 45l7-7 7 7" />
+        </svg>
         <div>
           <strong>{tr.upload.drop}</strong>
           <small>{tr.upload.limits}</small>
         </div>
-        {flows !== null && flows.length > 1 && (
+        {folder === null && flows !== null && flows.length > 1 && (
           <label>
             {tr.upload.flow}
-            <select value={flowId} onChange={(event) => setFlowId(event.target.value)}>
+            <select value={flowId} onChange={(event) => setChosen(event.target.value)}>
               {flows.map(({ id, name }) => (
                 <option key={id} value={id}>
                   {name}

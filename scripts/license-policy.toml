@@ -14,6 +14,7 @@ allowed = [
   "MIT-0",
   "MIT-CMU",     # Pillow
   "MPL-2.0",     # dosya düzeyinde; değiştirmeden kullanıyoruz
+  "OFL-1.1",     # yalnızca yazı tipi dosyaları (Rethink Sans); değiştirmeden sunuyoruz
   "PSF-2.0",
   "Python-2.0",
   "Unlicense",

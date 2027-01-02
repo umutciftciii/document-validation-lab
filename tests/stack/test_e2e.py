@@ -351,6 +351,7 @@ def test_flow_is_added_and_used(page: Page, client: Client) -> None:
 def test_invited_member_joins_and_is_removed(page: Page, browser: Browser, stack: Stack) -> None:
     """Davet, katılma, parola değiştirme ve çıkarma; belirteç hiçbir servisin günlüğüne düşmez."""
     address, first, second = f"{uuid4()}@davet.example", "ilk-uzun-parola", "ikinci-uzun-parola"
+    page.get_by_role("link", name="Ayarlar").click()
     page.get_by_role("link", name="Üyeler").click()
     form = page.locator("form")
     form.get_by_label("E-posta").fill(address)
@@ -372,8 +373,9 @@ def test_invited_member_joins_and_is_removed(page: Page, browser: Browser, stack
     guest.get_by_label("E-posta").fill(address)
     guest.get_by_label("Parola").fill(first)
     guest.get_by_role("button", name="Giriş yap").click()
-    expect(guest.get_by_role("link", name="Üyeler")).to_have_count(0)
+    guest.get_by_role("link", name="Ayarlar").click()
     guest.get_by_role("link", name="Hesabım").click()
+    expect(guest.get_by_role("link", name="Üyeler")).to_have_count(0)
     guest.get_by_label("Mevcut parola").fill(first)
     guest.get_by_label("Yeni parola").fill(second)
     guest.get_by_role("button", name="Parolayı değiştir").click()
@@ -400,6 +402,7 @@ def test_invited_member_joins_and_is_removed(page: Page, browser: Browser, stack
 
 def test_api_key_is_created_used_and_revoked(page: Page, client: Client) -> None:
     name = f"Muhasebe {uuid4().hex[:6]}"
+    page.get_by_role("link", name="Ayarlar").click()
     page.get_by_role("link", name="API anahtarları").click()
     page.get_by_label("Ad", exact=True).fill(name)
     page.get_by_role("button", name="Anahtar oluştur").click()
