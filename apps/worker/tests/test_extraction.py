@@ -178,6 +178,56 @@ def test_tax_id_given_to_the_buyer_by_mistake_is_returned() -> None:
     assert tax_id(None, buyer_tax_id="0000938315") == (None, "not_found")
 
 
+OURS = "0000938315"  # PARTIES'teki alıcı: belgeyi yükleyen çalışma alanı
+THEIRS = "0000201775"
+SWAPPED = {
+    "supplier_name": "Alıcı Ticaret Ltd.",
+    "supplier_tax_id": OURS,
+    "buyer_name": "Örnek Çelik A.Ş.",
+    "buyer_tax_id": THEIRS,
+}
+
+
+def supplier(
+    answer: dict[str, Any], drawing: str = PARTIES, own: str = OURS
+) -> tuple[object, object, list[str]]:
+    result = assemble(answer, read(drawing), SCHEMA, [own])
+    name, number = result.fields["supplier_name"].value, result.fields["supplier_tax_id"].value
+    return name, number, list(result.reasons)
+
+
+def test_buyer_read_as_supplier_is_corrected_and_marked() -> None:
+    right = ("Örnek Çelik A.Ş.", THEIRS, ["SUPPLIER_CORRECTED"])
+    assert supplier(SWAPPED) == right
+    assert supplier(SWAPPED | {"buyer_name": None}) == right
+    assert supplier(SWAPPED | {"supplier_name": "Örnek Çelik A.Ş."}) == right
+    assert supplier(SWAPPED | {"buyer_name": None, "buyer_tax_id": None}) == right
+
+
+def test_right_supplier_is_neither_changed_nor_marked() -> None:
+    answer = {"supplier_name": "Örnek Çelik A.Ş.", "supplier_tax_id": THEIRS}
+    assert supplier(answer) == ("Örnek Çelik A.Ş.", THEIRS, [])
+    assert supplier(answer | {"supplier_tax_id": None}) == ("Örnek Çelik A.Ş.", THEIRS, [])
+
+
+def test_supplier_without_a_printed_number_has_none() -> None:
+    drawing = PARTIES.replace("VKN: Örnek V.D. 0000201775", "")
+    name, number, reasons = supplier(SWAPPED | {"buyer_tax_id": None}, drawing)
+    assert (number, reasons) == (None, ["SUPPLIER_CORRECTED"])
+    assert name != "Alıcı Ticaret Ltd."
+
+
+def test_unclear_parties_are_left_for_the_warning() -> None:
+    """Denetim haneleri tutan telefon satıcı numarası değildir."""
+    phone = PARTIES.replace("VKN: Örnek V.D. ", "Telefon: ")
+    unsure = SWAPPED | {"buyer_tax_id": None}
+    assert supplier(unsure, phone) == ("Alıcı Ticaret Ltd.", OURS, [])
+    two = PARTIES + "VKN: 0000161561"
+    assert supplier(unsure, two) == ("Alıcı Ticaret Ltd.", OURS, [])
+    elsewhere = supplier(SWAPPED, own="0000161561")  # bizim numaramız belgede basılı değil
+    assert elsewhere == ("Alıcı Ticaret Ltd.", OURS, [])
+
+
 def test_foreign_tax_id_keeps_its_parts() -> None:
     drawing = "Örnek Çelik A.Ş.\nVAT No: GB 123 4567 89"
     assert tax_id("GB 123 4567 89", drawing) == ("GB 123 4567 89", None)
@@ -539,6 +589,74 @@ def test_company_form_on_the_next_line_belongs_to_the_name() -> None:
     assert name.value == "Örnek Çelik San. ve Tic. Ltd. Şti."
     assert name.evidence
     assert name.evidence.bbox == pytest.approx((0, 0.02, 0.29, 0.052))
+
+
+def named(answer: str, drawing: str) -> object:
+    return assemble({"supplier_name": answer}, read(drawing), SCHEMA).fields["supplier_name"].value
+
+
+WRAPPED = """
+Örnek Deniz Ürünleri ve        Tarih: 05-06-2026
+Soğutma A.Ş.                   Belge: ORN2026000004883
+Deneme Mah. 4. Sok. No: 12
+Kurgu / Türkiye
+"""
+
+
+@pytest.mark.parametrize("answer", ["Örnek Deniz Ürünleri ve", "Soğutma A.Ş."])
+def test_wrapped_name_is_read_whole(answer: str) -> None:
+    assert named(answer, WRAPPED) == "Örnek Deniz Ürünleri ve Soğutma A.Ş."
+
+
+def test_line_under_a_name_that_still_had_room_is_not_part_of_it() -> None:
+    """Alt satırdaki sözcük üste sığardı: unvan bölünmemiştir."""
+    other = """
+Serap Örnek
+Başka Ticaret A.Ş.
+Deneme Mahallesi 4. Sokak No: 12
+"""
+    assert named("Serap Örnek", other) == "Serap Örnek"
+    title = """
+SATIŞ FATURASI
+Örnek Çelik A.Ş.
+Deneme Mahallesi 4. Sokak No: 12
+"""
+    assert named("Örnek Çelik A.Ş.", title) == "Örnek Çelik A.Ş."
+
+
+def test_address_under_a_full_name_is_not_part_of_it() -> None:
+    drawing = """
+Örnek Deniz Ürünleri ve Ticaret
+Deneme Mahallesi Kurgu Bulvarı
+No: 12
+"""
+    assert named("Örnek Deniz Ürünleri ve Ticaret", drawing) == "Örnek Deniz Ürünleri ve Ticaret"
+
+
+def test_name_does_not_continue_in_the_next_column() -> None:
+    drawing = """
+Alıcı Gıda ve İthalat Ltd.        Örnek Ev Tekstili
+Şti.                              A.Ş.
+Deneme Cad. No: 4                 Örnek Sok. No: 12
+"""
+    assert named("Örnek Ev Tekstili Şti.", drawing) == "Örnek Ev Tekstili A.Ş."
+
+
+@pytest.mark.parametrize(
+    ("printed", "answer", "value"),
+    [
+        ("Yapi Örnek A.ş.", "Yapı Örnek A.ş.", "Yapı Örnek A.Ş."),
+        ("Örnek Ltd. Ști.", "Örnek Ltd. Şti.", "Örnek Ltd. Şti."),
+        ("Örnek Celik A.Ş.", "Örnek Çelik A.Ş.", "Örnek Celik A.Ş."),
+    ],
+    ids=["ı ve ş", "romence ş", "başka harf"],
+)
+def test_letters_ocr_confuses_follow_the_model(printed: str, answer: str, value: str) -> None:
+    found = assemble({"supplier_name": answer}, read(printed), SCHEMA).fields["supplier_name"]
+    assert (found.value, found.raw_value) == (value, printed)
+    page = page_of(printed).model_copy(update={"source": "text_layer"})
+    exact = assemble({"supplier_name": answer}, DocumentText(pages=[page]), SCHEMA)
+    assert exact.fields["supplier_name"].value == printed
 
 
 TOTALS = """

@@ -143,7 +143,7 @@ def settle_cells(
 
     _, cells = min(shared, key=misfit)
     for i, cell in zip(numbered, cells, strict=True):
-        rows[i][texts[0]] = reading.text_value(cell)
+        rows[i][texts[0]] = reading.text_value(cell, rows[i][texts[0]].value)
     taken = {token for cell in cells for token in cell}
     return [
         item
