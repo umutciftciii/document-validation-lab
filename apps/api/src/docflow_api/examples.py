@@ -31,6 +31,12 @@ SELECT * FROM (
 ) example"""
 
 
+# Örnek türündür: sürüm değişince yeni sürümün altında da görünür ve kullanılır.
+VERSIONS = """
+SELECT s.id FROM document_schema s JOIN document_schema c ON c.name = s.name
+WHERE c.id = %(schema)s"""
+
+
 class SchemaExample(Item):
     schema_version_id: UUID
     document_id: UUID
@@ -58,7 +64,7 @@ def list_schema_examples(
         rows = (
             connection.cursor(row_factory=class_row(SchemaExample))
             .execute(
-                SELECT + page_sql("schema_version_id = %(schema)s"),
+                SELECT + page_sql(f"schema_version_id IN ({VERSIONS})"),
                 request.parameters | {"schema": schema_version_id},
             )
             .fetchall()
@@ -115,11 +121,12 @@ def delete_schema_example(schema_version_id: UUID, example_id: UUID, principal: 
     with principal.transaction() as connection:
         # Süresi geçmiş belge erişime hemen kapanır ve temizlikçinin sırasına girer.
         restored = connection.execute(
-            "WITH removed AS (DELETE FROM schema_example WHERE id = %s AND schema_version_id = %s"
+            "WITH removed AS (DELETE FROM schema_example"  # noqa: S608
+            f" WHERE id = %(example)s AND schema_version_id IN ({VERSIONS})"
             " RETURNING document_id, document_expires_at)"
             " UPDATE document SET expires_at = document_expires_at FROM removed"
             " WHERE id = document_id",
-            [example_id, schema_version_id],
+            {"example": example_id, "schema": schema_version_id},
         )
         if restored.rowcount == 0:
             raise not_found()

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { api, failureMessage } from "@/lib/api";
+import { isEditable } from "@/lib/schema-draft";
 import type { Flow, SchemaExample, SchemaVersion } from "@/lib/contract";
 import { tr } from "@/messages/tr";
 
@@ -17,19 +18,25 @@ export function DocumentTypes() {
   const session = useSession();
   const { flows, schemas, reload } = useFiling();
   const [adding, setAdding] = useState(false);
-  const [created, setCreated] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ flow: Flow; schema: SchemaVersion } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const open = adding || editing !== null;
   const manager = session.role === "owner" || session.role === "admin";
+  const close = () => {
+    setAdding(false);
+    setEditing(null);
+  };
 
   return (
     <>
       <div className="heading">
         <h1>{tr.types.title}</h1>
-        {manager && !adding && (
+        {manager && !open && (
           <button
             type="button"
             className="primary"
             onClick={() => {
-              setCreated(null);
+              setMessage(null);
               setAdding(true);
             }}
           >
@@ -38,18 +45,19 @@ export function DocumentTypes() {
         )}
       </div>
       <p>{tr.types.hint}</p>
-      {created !== null && <Notice kind="info">{tr.types.created(created)}</Notice>}
-      {adding && (
+      {message !== null && <Notice kind="info">{message}</Notice>}
+      {open && (
         <TypeForm
-          onCancel={() => setAdding(false)}
-          onCreated={(name) => {
-            setCreated(name);
-            setAdding(false);
+          edited={editing ?? undefined}
+          onCancel={close}
+          onSaved={(name) => {
+            setMessage(editing === null ? tr.types.created(name) : tr.types.saved(name));
+            close();
             reload();
           }}
         />
       )}
-      {!adding && (
+      {!open && (
         <>
           {flows.length === 0 && <p>{tr.types.empty}</p>}
           <ul className="types">
@@ -60,6 +68,10 @@ export function DocumentTypes() {
                 schema={schemas.find(({ id }) => id === flow.active_schema_version_id)}
                 tone={toneOf(flows, flow.id)}
                 manager={manager}
+                onEdit={(schema) => {
+                  setMessage(null);
+                  setEditing({ flow, schema });
+                }}
               />
             ))}
           </ul>
@@ -84,9 +96,10 @@ interface FolderProps {
   schema: SchemaVersion | undefined;
   tone: string;
   manager: boolean;
+  onEdit: (schema: SchemaVersion) => void;
 }
 
-function TypeFolder({ flow, schema, tone, manager }: FolderProps) {
+function TypeFolder({ flow, schema, tone, manager, onEdit }: FolderProps) {
   const session = useSession();
   const { choose } = useFiling();
   const [examples, setExamples] = useState<SchemaExample[] | null>(null);
@@ -166,14 +179,26 @@ function TypeFolder({ flow, schema, tone, manager }: FolderProps) {
       )}
       {failure !== null && <Notice kind="error">{failure}</Notice>}
       {manager && (
-        <Link
-          href="/"
-          className="action"
-          aria-label={tr.types.uploadOf(flow.name)}
-          onClick={() => choose(flow.id)}
-        >
-          {tr.types.upload}
-        </Link>
+        <span className="actions">
+          <Link
+            href="/"
+            className="action"
+            aria-label={tr.types.uploadOf(flow.name)}
+            onClick={() => choose(flow.id)}
+          >
+            {tr.types.upload}
+          </Link>
+          {schema !== undefined && isEditable(schema.definition) && (
+            <button
+              type="button"
+              className="quiet"
+              aria-label={tr.types.editOf(flow.name)}
+              onClick={() => onEdit(schema)}
+            >
+              {tr.types.edit}
+            </button>
+          )}
+        </span>
       )}
     </li>
   );
