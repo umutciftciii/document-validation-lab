@@ -6,6 +6,7 @@ export type {
   ApiScope,
   Document as DocumentRecord,
   DocumentAccepted,
+  DocumentSchemaDefinition,
   DocumentStatus,
   Error as ErrorBody,
   ErrorCode,
@@ -30,6 +31,7 @@ export type {
   ReviewChange,
   ReviewRequest,
   Role,
+  SchemaExample,
   SchemaVersion,
   Session,
   TenantSettings,
@@ -38,4 +40,5 @@ export type {
   WebhookCreated,
   WebhookDelivery,
   WebhookEventType,
+  ValueType,
 } from "@docflow/contracts";

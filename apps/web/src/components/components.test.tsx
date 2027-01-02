@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { DocumentRecord, ExtractionResult, Session } from "@/lib/contract";
+import type { DocumentRecord, ExtractionResult, Role, Session } from "@/lib/contract";
 import * as navigation from "@/lib/navigation";
+import { fieldLabel } from "@/messages/schema-labels";
 import { tr } from "@/messages/tr";
 
 import example from "../../../../packages/contracts/examples/result.needs-review.json";
@@ -12,6 +13,7 @@ import nothing from "../../../../packages/contracts/examples/result.nothing-extr
 import { Account } from "./account";
 import { ApiKeys } from "./api-keys";
 import { DocumentList, merge } from "./document-list";
+import { DocumentTypes } from "./document-types";
 import { DocumentView } from "./document-view";
 import { FlowSettings } from "./flow-settings";
 import { LoginForm } from "./login-form";
@@ -20,6 +22,7 @@ import { FilingProvider } from "./filing";
 import { SessionProvider } from "./session";
 import { Shell } from "./shell";
 import { SettingsForm } from "./settings-form";
+import { TeachButton } from "./teach-button";
 import { TokenForm } from "./token-form";
 import { Webhooks } from "./webhooks";
 
@@ -974,4 +977,132 @@ test("geçersiz veya belirteçsiz bağlantı açıklanır", async () => {
   render(<TokenForm kind="reset" />);
   expect((await screen.findByRole("alert")).textContent).toContain(tr.link.unusable);
   expect(calls).toEqual([]);
+});
+
+// --- Belge türleri ---
+
+const schemaVersion = {
+  id: "s1",
+  definition: {
+    name: "basvuru",
+    version: 1,
+    document_type: "basvuru",
+    description: "Başvuru formu",
+    fields: [{ name: "ad", type: "string", required: true, description: "Adı soyadı" }],
+    tables: [],
+    rules: [],
+  },
+  published_at: "2027-01-02T00:00:00Z",
+  created_at: "2027-01-02T00:00:00Z",
+};
+const taught = {
+  id: "o1",
+  schema_version_id: "s1",
+  document_id: "d1",
+  filename: "ornek.pdf",
+  created_at: "2027-01-02T00:00:00Z",
+};
+const typeFlow = { ...flow, name: "Başvuru formu", active_schema_version_id: "s1" };
+
+function showTypes(role: Role = "owner", examples: unknown[] = []) {
+  path = "/turler";
+  routes["GET /v1/auth/me"] = () => json({ ...session, role });
+  routes["GET /v1/flows"] = () => json({ items: [typeFlow], next_cursor: null });
+  routes["GET /v1/schemas"] = () => json({ items: [schemaVersion], next_cursor: null });
+  routes["GET /v1/schemas/s1/examples"] = () => json({ items: examples, next_cursor: null });
+  render(
+    <SessionProvider>
+      <FilingProvider>
+        <DocumentTypes />
+      </FilingProvider>
+    </SessionProvider>,
+  );
+}
+
+test("belge türü görünen adlarıyla oluşturulur ve dosyası açılır", async () => {
+  showTypes();
+  const sent: unknown[] = [];
+  routes["POST /v1/schemas"] = (init) => {
+    sent.push(JSON.parse(init?.body as string));
+    return json({ ...schemaVersion, id: "s2" }, 201);
+  };
+  routes["POST /v1/schemas/s2/publish"] = () => json({ ...schemaVersion, id: "s2" });
+  routes["POST /v1/flows"] = (init) => {
+    sent.push(JSON.parse(init?.body as string));
+    return json({ ...flow, id: "f2" }, 201);
+  };
+  await userEvent.click(await screen.findByRole("button", { name: tr.types.add }));
+  await userEvent.type(screen.getByLabelText(tr.types.name), "Uçuş evrakı");
+  await userEvent.type(screen.getByLabelText(tr.types.field(1)), "Uçuş no");
+  await userEvent.type(screen.getByLabelText(tr.types.field(2)), "Uçuş  No");
+  await userEvent.click(screen.getByRole("button", { name: tr.types.removeField(3) }));
+  await userEvent.click(screen.getByRole("button", { name: tr.types.create }));
+  expect(screen.getByRole("alert").textContent).toBe(tr.types.repeated);
+  expect(sent).toEqual([]);
+
+  await userEvent.clear(screen.getByLabelText(tr.types.field(2)));
+  await userEvent.type(screen.getByLabelText(tr.types.field(2)), "Kalkış");
+  await userEvent.selectOptions(screen.getByLabelText(tr.types.kind(2)), "date");
+  await userEvent.click(screen.getByLabelText(tr.types.requiredOf(2)));
+  await userEvent.click(screen.getByRole("button", { name: tr.types.create }));
+  await screen.findByText(tr.types.created("Uçuş evrakı"));
+  const field = (name: string, type: string, required: boolean, description: string) => ({
+    name,
+    type,
+    required,
+    description,
+  });
+  expect(sent).toEqual([
+    {
+      definition: {
+        name: "ucus_evraki",
+        version: 1,
+        document_type: "ucus_evraki",
+        description: "Uçuş evrakı",
+        fields: [
+          field("ucus_no", "string", false, "Uçuş no"),
+          field("kalkis", "date", true, "Kalkış"),
+        ],
+        tables: [],
+        rules: [],
+      },
+    },
+    { name: "Uçuş evrakı", active_schema_version_id: "s2" },
+  ]);
+});
+
+test("tür dosyası örneklerini gösterir ve yönetici kaldırabilir", async () => {
+  showTypes("owner", [taught]);
+  routes["DELETE /v1/schemas/s1/examples/o1"] = () => new Response(null, { status: 204 });
+  expect(await screen.findByText("ornek.pdf")).toBeTruthy();
+  expect(screen.getByText(/1 örnek/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: tr.types.removeOf("ornek.pdf"), hidden: true }));
+  expect(await screen.findByText(/Henüz örnek yok/)).toBeTruthy();
+});
+
+test("yönetici olmayan türleri görür, değiştiremez", async () => {
+  showTypes("viewer", [taught]);
+  expect(await screen.findByText("ornek.pdf")).toBeTruthy();
+  expect(screen.queryByRole("button", { hidden: true })).toBeNull();
+});
+
+test("onaylı belge örnek yapılır", async () => {
+  routes["GET /v1/schemas"] = () => json({ items: [schemaVersion], next_cursor: null });
+  routes["GET /v1/schemas/s1/examples"] = () => json({ items: [], next_cursor: null });
+  routes["POST /v1/schemas/s1/examples"] = () => error(409, "INVALID_STATE");
+  render(
+    <SessionProvider>
+      <FilingProvider>
+        <TeachButton documentId="d1" schema={{ name: "basvuru", version: 1, columns: {} }} />
+      </FilingProvider>
+    </SessionProvider>,
+  );
+  const button = await screen.findByRole("button", { name: tr.types.teach });
+  await userEvent.click(button);
+  expect((await screen.findByRole("alert")).textContent).toBe(tr.types.refused);
+  routes["POST /v1/schemas/s1/examples"] = () => json(taught, 201);
+  await userEvent.click(button);
+  expect(await screen.findByText(tr.types.taught)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: tr.types.teach })).toBeNull();
+  expect(fieldLabel("basvuru", "ad")).toBe("Adı soyadı");
 });
