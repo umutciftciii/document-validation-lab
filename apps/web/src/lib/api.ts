@@ -8,8 +8,17 @@ import type {
   Flow,
   FlowCreate,
   FlowUpdate,
+  Invitation,
+  InvitationCreate,
+  InvitationCreated,
+  InvitationInfo,
+  Member,
+  PasswordChange,
+  PasswordResetCreated,
+  PasswordResetInfo,
   ReviewChange,
   ReviewRequest,
+  Role,
   SchemaVersion,
   Session,
   TenantSettings,
@@ -59,6 +68,27 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
+/** Bütün sayfalar, en yeni önce. */
+async function all<T>(path: string, signal: AbortSignal): Promise<T[]> {
+  const found: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+    const page: Page<T> = await request(`${path}?limit=100${after}`, { signal });
+    found.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return found;
+}
+
+function post<T>(path: string, body: unknown, csrfToken?: string): Promise<T> {
+  const headers = {
+    "Content-Type": "application/json",
+    ...(csrfToken === undefined ? {} : { "X-CSRF-Token": csrfToken }),
+  };
+  return request<T>(path, { method: "POST", headers, body: JSON.stringify(body) });
+}
+
 export interface Credentials {
   email: string;
   password: string;
@@ -66,6 +96,7 @@ export interface Credentials {
 }
 
 export const documentPath = (id: string) => `/v1/documents/${encodeURIComponent(id)}`;
+const memberPath = (id: string) => `/v1/members/${encodeURIComponent(id)}`;
 const reviewPath = (id: string) => `/v1/reviews/${encodeURIComponent(id)}`;
 export const pagePath = (id: string, page: number) => `${documentPath(id)}/pages/${page}`;
 
@@ -78,18 +109,48 @@ export const api = {
     }),
   logout: (csrfToken: string) =>
     request<void>("/v1/auth/logout", { method: "POST", headers: { "X-CSRF-Token": csrfToken } }),
+  logoutAll: (csrfToken: string) =>
+    request<void>("/v1/auth/logout-all", { method: "POST", headers: { "X-CSRF-Token": csrfToken } }),
+  changePassword: (change: PasswordChange, csrfToken: string) =>
+    post<Session>("/v1/auth/password", change, csrfToken),
+  invitation: (token: string) => post<InvitationInfo>("/v1/auth/invitation", { token }),
+  acceptInvitation: (token: string, password: string) =>
+    post<void>("/v1/auth/invitation/accept", { token, password }),
+  passwordReset: (token: string) => post<PasswordResetInfo>("/v1/auth/password-reset", { token }),
+  acceptPasswordReset: (token: string, password: string) =>
+    post<void>("/v1/auth/password-reset/accept", { token, password }),
+  members: (signal: AbortSignal) => all<Member>("/v1/members", signal),
+  changeRole: (id: string, role: Role, csrfToken: string) =>
+    request<Member>(memberPath(id), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify({ role }),
+    }),
+  removeMember: (id: string, csrfToken: string) =>
+    request<void>(memberPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrfToken } }),
+  closeSessions: (id: string, csrfToken: string) =>
+    request<void>(`${memberPath(id)}/sessions`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
+  createPasswordReset: (id: string, csrfToken: string) =>
+    request<PasswordResetCreated>(`${memberPath(id)}/password-reset`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
+  invitations: (signal: AbortSignal) => all<Invitation>("/v1/invitations", signal),
+  invite: (invitation: InvitationCreate, csrfToken: string) =>
+    post<InvitationCreated>("/v1/invitations", invitation, csrfToken),
+  revokeInvitation: (id: string, csrfToken: string) =>
+    request<void>(`/v1/invitations/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": csrfToken },
+    }),
   me: (signal: AbortSignal) => request<Session>("/v1/auth/me", { signal }),
   flows: (signal: AbortSignal) => request<Page<Flow>>("/v1/flows?limit=100", { signal }),
   /** Yayımlanmış şema sürümleri, en yeni önce. */
   schemas: async (signal: AbortSignal) => {
-    const found: SchemaVersion[] = [];
-    let cursor: string | null = null;
-    do {
-      const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
-      const page: Page<SchemaVersion> = await request(`/v1/schemas?limit=100${after}`, { signal });
-      found.push(...page.items);
-      cursor = page.next_cursor;
-    } while (cursor !== null);
+    const found = await all<SchemaVersion>("/v1/schemas", signal);
     return found.filter(({ published_at }) => published_at !== null);
   },
   createFlow: (flow: FlowCreate, csrfToken: string) =>

@@ -109,7 +109,7 @@ def test_only_the_api_paths_are_forwarded(browser: httpx2.Client) -> None:
 
 def test_pages_have_a_strict_policy(browser: httpx2.Client) -> None:
     policies = set()
-    for path in ("/giris", "/", f"/belgeler/{uuid4()}"):
+    for path in ("/giris", "/", "/davet", "/parola", f"/belgeler/{uuid4()}"):
         response = browser.get(path)
         assert response.status_code == 200
         policy = response.headers["Content-Security-Policy"]
@@ -122,4 +122,4 @@ def test_pages_have_a_strict_policy(browser: httpx2.Client) -> None:
         assert all(f'nonce="{nonce[1]}"' in script for script in scripts)
         assert response.headers["X-Content-Type-Options"] == "nosniff"
         policies.add(policy)
-    assert len(policies) == 3  # nonce her istekte yenilenir
+    assert len(policies) == 5  # nonce her istekte yenilenir
