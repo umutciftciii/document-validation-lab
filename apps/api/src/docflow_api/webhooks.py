@@ -5,7 +5,8 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from docflow_core.webhooks import SecretBox, split_target
+from docflow_core.secret_box import SecretBox
+from docflow_core.webhooks import split_target
 from fastapi import APIRouter, Depends, Request
 from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator

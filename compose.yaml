@@ -154,6 +154,7 @@ services:
     environment:
       <<: *app-env
       DOCFLOW_WEBHOOK_KEY: ${DOCFLOW_WEBHOOK_KEY:?}
+      DOCFLOW_TOTP_KEY: ${DOCFLOW_TOTP_KEY:?}
       DOCFLOW_WEB_KEY: ${DOCFLOW_WEB_KEY:?}
     networks: [published, backend]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]

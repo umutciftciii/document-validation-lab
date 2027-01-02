@@ -22,6 +22,8 @@ PER_ADDRESS = 100
 PER_EMAIL = 50
 # Çalışma alanı başına dakikada; biri bütün bağlantıları tüketip öbürlerini bekletmesin.
 REQUESTS_PER_MINUTE = 1200
+# Altı haneli kod yalnızca parolayı bilen tarafından denenebilir; sınır bu yüzden dardır.
+CODES_PER_EMAIL = 10
 SKIP_SECONDS = 10
 
 
@@ -37,11 +39,19 @@ class LoginLimiter:
 
     def attempt(self, address: str, email: str) -> None:
         """Parola denetiminden önce sayar; eşzamanlı istekler sınırı aşamaz."""
-        limits = {
-            _key("pair", address, email): PER_ADDRESS_AND_EMAIL,
-            _key("address", address): PER_ADDRESS,
-            _key("email", email): PER_EMAIL,
-        }
+        self._count(
+            {
+                _key("pair", address, email): PER_ADDRESS_AND_EMAIL,
+                _key("address", address): PER_ADDRESS,
+                _key("email", email): PER_EMAIL,
+            }
+        )
+
+    def code_attempt(self, email: str) -> None:
+        """Kod denetiminden önce, adresten bağımsız sayar."""
+        self._count({_key("code", email): CODES_PER_EMAIL})
+
+    def _count(self, limits: dict[str, int]) -> None:
         pipeline = self.client.pipeline(transaction=True)
         for key in limits:
             pipeline.incr(key)
@@ -65,8 +75,14 @@ class LoginLimiter:
             )
 
     def succeeded(self, address: str, email: str) -> None:
+        self._forget(_key("pair", address, email))
+
+    def code_succeeded(self, email: str) -> None:
+        self._forget(_key("code", email))
+
+    def _forget(self, key: str) -> None:
         try:
-            self.client.delete(_key("pair", address, email))
+            self.client.delete(key)
         except redis.RedisError:
             return  # sayaç süresi dolunca kendiliğinden silinir
 

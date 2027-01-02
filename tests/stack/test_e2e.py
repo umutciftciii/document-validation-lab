@@ -5,6 +5,7 @@ Kurulu Google Chrome kullanılır. Başka bir Chromium için `DOCFLOW_BROWSER` d
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -17,6 +18,8 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+import zxingcpp
+from PIL import Image
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 from tests.exam.ubl import invoice_xml
@@ -26,6 +29,7 @@ from tests.samples.others import make_waybill
 
 from .client import A, B, Client, email, readable_pdf, reset_limits
 from .conftest import ROOT, Stack
+from .test_identity import PASSWORD, join, totp
 from .test_reviews import GOOD, review
 
 pytestmark = pytest.mark.stack
@@ -399,6 +403,50 @@ def test_invited_member_joins_and_is_removed(page: Page, browser: Browser, stack
     assert "/v1/auth/invitation" in logs
     for secret in (link.partition("#")[2], other.partition("#")[2], first, second, address):
         assert secret not in logs
+
+
+def test_second_step_is_set_up_and_used(client: Client, browser: Browser, stack: Stack) -> None:
+    """Karekod ekrandan okunur; kurulan hesap parola ve kurtarma koduyla girer."""
+    address, _ = join(client, A, "viewer")
+    context = browser.new_context(locale="tr-TR")
+    guest = context.new_page()
+
+    def sign_in() -> None:
+        guest.goto(f"http://127.0.0.1:{stack.values['WEB_PORT']}/giris")
+        guest.get_by_label("E-posta").fill(address)
+        guest.get_by_label("Parola").fill(PASSWORD)
+        guest.get_by_role("button", name="Giriş yap").click()
+
+    sign_in()
+    guest.get_by_role("link", name="Ayarlar").click()
+    guest.get_by_role("link", name="Hesabım").click()
+    guest.get_by_label("Parolanız").fill(PASSWORD)
+    guest.get_by_role("button", name="Kurulumu başlat").click()
+    secret = guest.get_by_label("bu anahtarı elle girin").input_value()
+    picture = guest.get_by_role("img", name="Doğrulama uygulaması için karekod").screenshot()
+    (found,) = zxingcpp.read_barcodes(Image.open(io.BytesIO(picture)))
+    assert found.text.startswith("otpauth://totp/DocFlow%20AI:")
+    assert f"secret={secret}&" in found.text
+    guest.get_by_label("Uygulamadaki altı haneli kod").fill(totp(secret))
+    guest.get_by_role("button", name="Kodu doğrula ve aç").click()
+    recovery = guest.get_by_role("group", name="Kurtarma kodları").get_by_role("listitem")
+    expect(recovery).to_have_count(10)
+    code = recovery.first.inner_text()
+    guest.get_by_role("button", name="Kodları kaydettim").click()
+    expect(guest.get_by_text("Kalan kurtarma kodu: 10")).to_be_visible()
+
+    context.clear_cookies()
+    sign_in()
+    guest.get_by_label("Doğrulama kodu").fill("000")
+    guest.get_by_role("button", name="Giriş yap").click()
+    expect(guest.get_by_role("main").get_by_role("alert")).to_contain_text("Kod hatalı")
+    guest.get_by_label("Doğrulama kodu").fill(code)
+    guest.get_by_role("button", name="Giriş yap").click()
+    expect(guest.get_by_role("link", name="Ayarlar")).to_be_visible()
+    context.close()
+    logs = stack.compose("logs", "web", "api")
+    for value in (secret, code):
+        assert value not in logs
 
 
 def test_api_key_is_created_used_and_revoked(page: Page, client: Client) -> None:

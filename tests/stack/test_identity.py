@@ -19,7 +19,8 @@ import httpx2
 import psycopg
 import pytest
 import redis
-from docflow_core.admin import create_workspace, reset_password
+from docflow_api.second_factor import STEP_SECONDS, code_at
+from docflow_core.admin import create_workspace, reset_password, reset_totp
 from docflow_core.db import tenant_transaction
 from docflow_core.passwords import hash_password
 from docflow_core.seed import ROLES, demo_id
@@ -64,6 +65,8 @@ class Case:
     target: Callable[[Client, str], str] | None = None
     body_for: Callable[[Client, str], Any] | None = None
     ends_session: bool = False
+    # İstekten önce aynı oturumla yapılacaklar; isteğin başlıklarını ve gövdesini döner.
+    prepare: Callable[[Client, dict[str, str]], tuple[dict[str, str], Any]] | None = None
     upload: bool = False
 
 
@@ -241,7 +244,55 @@ def invited(client: Client, tenant: str) -> str:
     return identifier
 
 
+def start_totp(client: Client, headers: dict[str, str]) -> str:
+    response = client.call("POST", "/v1/auth/totp", headers, {"password": PASSWORD})
+    assert response.status_code == 201, response.text
+    secret: str = response.json()["secret"]
+    return secret
+
+
+def totp(secret: str, ahead: int = 0) -> str:
+    return code_at(secret, int(time.time()) // STEP_SECONDS + ahead)
+
+
+def enable_totp(client: Client, headers: dict[str, str]) -> tuple[dict[str, str], str, list[str]]:
+    """Yeni oturum, gizli değer ve kurtarma kodları."""
+    secret = start_totp(client, headers)
+    body = {"code": totp(secret)}
+    response = client.call("POST", "/v1/auth/totp/confirm", headers, body)
+    assert response.status_code == 200, response.text
+    return headers_of_enabled(response), secret, response.json()["recovery_codes"]
+
+
+def headers_of_enabled(response: httpx2.Response) -> dict[str, str]:
+    return {
+        "Cookie": f"docflow_session={response.cookies['docflow_session']}",
+        "X-CSRF-Token": response.json()["session"]["csrf_token"],
+    }
+
+
+def ready_to_confirm(client: Client, headers: dict[str, str]) -> tuple[dict[str, str], Any]:
+    return headers, {"code": totp(start_totp(client, headers))}
+
+
+def ready_to_disable(client: Client, headers: dict[str, str]) -> tuple[dict[str, str], Any]:
+    fresh, _, recovery = enable_totp(client, headers)
+    return fresh, {"password": PASSWORD, "code": recovery[0]}
+
+
 CASES = {
+    ("GET", "/v1/auth/totp"): Case(200),
+    ("POST", "/v1/auth/totp"): Case(201, body={"password": PASSWORD}, ends_session=True),
+    ("POST", "/v1/auth/totp/confirm"): Case(
+        200, body={"code": "000000"}, ends_session=True, prepare=ready_to_confirm
+    ),
+    ("POST", "/v1/auth/totp/disable"): Case(
+        204,
+        body={"password": PASSWORD, "code": "000000"},
+        ends_session=True,
+        prepare=ready_to_disable,
+    ),
+    ("DELETE", "/v1/members/{user_id}/totp"): Case(204, target=member),
     ("GET", "/v1/members"): Case(200),
     ("PATCH", "/v1/members/{user_id}"): Case(200, body={"role": "reviewer"}, target=member),
     ("DELETE", "/v1/members/{user_id}"): Case(204, target=member),
@@ -358,7 +409,10 @@ def test_requires_credentials(client: Client, key: tuple[str, str]) -> None:
 def test_role_matrix(client: Client, key: tuple[str, str], role: str) -> None:
     case, operation = CASES[key], OPERATIONS[key]
     headers = join(client, A, role)[1] if case.ends_session else client.session(A, role)
-    response = run(client, key, headers)
+    if case.prepare is None:
+        response = run(client, key, headers)
+    else:
+        response = client.call(*key, *case.prepare(client, headers))
     if role in operation["x-roles"]:
         assert response.status_code == case.success, response.text
         assert_matches_contract(response, operation)
@@ -868,6 +922,177 @@ def test_password_changes_are_audited(client: Client, admin: psycopg.Connection[
     ]
 
 
+# --- İki adımlı giriş ---
+
+
+def rewind(admin: psycopg.Connection[Any], address: str) -> None:
+    """Kod 30 saniyede bir değişir; beklemek yerine kullanılmış sayılan adım silinir."""
+    admin.execute("UPDATE user_account SET totp_last_step = 0 WHERE email = %s", [address])
+
+
+def test_second_step_is_asked_at_login(client: Client, admin: psycopg.Connection[Any]) -> None:
+    address, headers = join(client, A, "viewer")
+    _, other = address, headers_of(client.login(address, PASSWORD))
+    start_totp(client, headers)
+    assert client.login(address, PASSWORD).status_code == 200  # doğrulanmadan sorulmaz
+    fresh, secret, recovery = enable_totp(client, headers)
+    # Yalnızca parolayla açılmış oturumlar düşer.
+    assert [me(client, h).status_code for h in (headers, other, fresh)] == [401, 401, 200]
+
+    assert code(client.login(address, PASSWORD)) == (401, "TOTP_REQUIRED")
+    assert code(client.login(address, "yanlış", code=totp(secret))) == (401, "UNAUTHENTICATED")
+    # Kurulumda kullanılan kod girişte yinelenemez.
+    assert code(client.login(address, PASSWORD, code=totp(secret, -1))) == (401, "TOTP_INVALID")
+    rewind(admin, address)
+    again = totp(secret)
+    assert client.login(address, PASSWORD, code=again).status_code == 200
+    assert code(client.login(address, PASSWORD, code=again)) == (401, "TOTP_INVALID")
+    assert client.login(address, PASSWORD, code=recovery[0].upper()).status_code == 200
+    assert code(client.login(address, PASSWORD, code=recovery[0])) == (401, "TOTP_INVALID")
+    status = client.call("GET", "/v1/auth/totp", fresh).json()
+    assert status["recovery_codes_left"] == len(recovery) - 1
+    # Parola bağlantısı ikinci adımı kaldırmaz.
+    target = user_id(client, fresh)
+    token = request_reset(client, target, client.session(A)).json()["token"]
+    assert use_reset(client, token).status_code == 204
+    assert code(client.login(address, OTHER)) == (401, "TOTP_REQUIRED")
+
+
+def test_same_code_cannot_open_two_sessions(client: Client, admin: psycopg.Connection[Any]) -> None:
+    address, headers = join(client, A, "viewer")
+    _, secret, _ = enable_totp(client, headers)
+    rewind(admin, address)
+    once = totp(secret)
+    with ThreadPoolExecutor(5) as pool:
+        codes = sorted(
+            r.status_code
+            for r in pool.map(lambda _: client.login(address, PASSWORD, code=once), range(5))
+        )
+    assert codes == [200, 401, 401, 401, 401]
+
+
+def test_code_guesses_are_limited(client: Client) -> None:
+    address, headers = join(client, A, "viewer")
+    _, _, recovery = enable_totp(client, headers)
+    guesses = [client.login(address, PASSWORD, code="abc") for _ in range(10)]
+    assert {code(guess) for guess in guesses} == {(401, "TOTP_INVALID")}
+    assert code(client.login(address, PASSWORD, code=recovery[0])) == (429, "RATE_LIMITED")
+    reset_limits(client.stack)
+    assert client.login(address, PASSWORD, code=recovery[0]).status_code == 200
+
+
+def test_workspaces_are_named_after_the_second_step(
+    client: Client, admin: psycopg.Connection[Any], user: tuple[UUID, str]
+) -> None:
+    """Yalnızca parolayı bilen, kişinin nerelere üye olduğunu öğrenemez; seçim kodu tüketmez."""
+    reset_limits(client.stack)
+    admin.execute(
+        "UPDATE user_account SET password_hash = %s WHERE id = %s",
+        [hash_password(PASSWORD), user[0]],
+    )
+    here = headers_of(client.login(user[1], PASSWORD, tenant_id=str(demo_id(A))))
+    _, secret, _ = enable_totp(client, here)
+    rewind(admin, user[1])
+    asked = client.login(user[1], PASSWORD)
+    assert code(asked) == (401, "TOTP_REQUIRED")
+    assert not asked.json().get("details")
+    once = totp(secret)
+    assert code(client.login(user[1], PASSWORD, code=once)) == (422, "VALIDATION_FAILED")
+    chosen = client.login(user[1], PASSWORD, code=once, tenant_id=str(demo_id(B)))
+    assert chosen.json()["tenant"]["name"] == B
+    # Başka çalışma alanına da üye hesabın koruması buradan kaldırılamaz.
+    path = f"/v1/members/{user[0]}/totp"
+    assert code(client.call("DELETE", path, client.session(A))) == (409, "INVALID_STATE")
+
+
+def test_second_step_needs_password_and_code(client: Client) -> None:
+    _, headers = join(client, A, "viewer")
+    path = "/v1/auth/totp"
+    assert code(client.call("POST", f"{path}/confirm", headers, {"code": "123456"})) == (
+        409,
+        "INVALID_STATE",
+    )
+    wrong = client.call("POST", path, headers, {"password": "yanlış"})
+    assert code(wrong) == (403, "FORBIDDEN")
+    start_totp(client, headers)
+    bad = client.call("POST", f"{path}/confirm", headers, {"code": "abc"})
+    assert code(bad) == (403, "TOTP_INVALID")
+    fresh, _, recovery = enable_totp(client, headers)
+    assert code(client.call("POST", path, fresh, {"password": PASSWORD})) == (409, "INVALID_STATE")
+    for password, given, expected in (
+        ("yanlış", recovery[0], (403, "FORBIDDEN")),
+        (PASSWORD, "abc", (403, "TOTP_INVALID")),
+    ):
+        body = {"password": password, "code": given}
+        assert code(client.call("POST", f"{path}/disable", fresh, body)) == expected
+    body = {"password": PASSWORD, "code": recovery[0]}
+    assert client.call("POST", f"{path}/disable", fresh, body).status_code == 204
+    assert code(client.call("POST", f"{path}/disable", fresh, body)) == (409, "INVALID_STATE")
+    assert client.call("GET", path, fresh).json() == {"enabled_at": None, "recovery_codes_left": 0}
+
+
+def test_lost_phone_is_reset_by_manager_or_command(
+    client: Client, admin: psycopg.Connection[Any], owner_db: psycopg.Connection[Any]
+) -> None:
+    address, headers = join(client, A, "viewer")
+    target = user_id(client, headers)
+
+    def shown() -> bool:
+        items = client.call("GET", "/v1/members?limit=100", client.session(A)).json()["items"]
+        return next(bool(item["totp_enabled"]) for item in items if item["id"] == target)
+
+    fresh, _, _ = enable_totp(client, headers)
+    assert shown()
+    path = f"/v1/members/{target}/totp"
+    assert client.call("DELETE", path, client.session(A, "admin")).status_code == 204
+    assert not shown()
+    assert client.login(address, PASSWORD).status_code == 200
+    enable_totp(client, fresh)
+    reset_totp(owner_db, address)
+    assert client.login(address, PASSWORD).status_code == 200
+    with pytest.raises(ValueError, match="hesap yok"):
+        reset_totp(owner_db, new_email())
+
+    owner = str(demo_id(A, "owner"))
+    assert code(client.call("DELETE", f"/v1/members/{owner}/totp", client.session(A))) == (
+        409,
+        "INVALID_STATE",
+    )
+    by_admin = client.call("DELETE", f"/v1/members/{owner}/totp", client.session(A, "admin"))
+    assert code(by_admin) == (403, "FORBIDDEN")
+    rows = admin.execute(
+        "SELECT action, actor_type FROM audit_event WHERE object_id = %s"
+        " AND action LIKE 'totp.%%' ORDER BY created_at",
+        [target],
+    ).fetchall()
+    assert rows == [
+        ("totp.enabled", "user"),
+        ("totp.reset", "user"),
+        ("totp.enabled", "user"),
+        ("totp.reset", "system"),
+    ]
+
+
+def test_second_step_secrets_are_not_readable(
+    client: Client, admin: psycopg.Connection[Any], stack: Stack
+) -> None:
+    address, headers = join(client, A, "viewer")
+    _, secret, recovery = enable_totp(client, headers)
+    row = admin.execute(
+        "SELECT u::text, totp_secret_ciphertext FROM user_account u WHERE email = %s", [address]
+    ).fetchone()
+    assert row is not None
+    assert secret.encode() not in row[1]
+    assert not any(value in row[0] for value in (secret, *recovery))
+    url = stack.database_url("docflow_app", "DOCFLOW_APP_PASSWORD")
+    with (
+        psycopg.connect(url, autocommit=True) as connection,
+        pytest.raises(psycopg.errors.InsufficientPrivilege),
+        tenant_transaction(connection, demo_id(A)),
+    ):
+        connection.execute("SELECT totp_secret_ciphertext FROM user_account")
+
+
 # --- İşletim komutları ---
 
 
@@ -1088,6 +1313,8 @@ def test_auth_functions_belong_to_restricted_role(admin: psycopg.Connection[Any]
         "auth_api_key",
         "auth_password_reset",
         "auth_invitation",
+        "auth_totp",
+        "auth_only_member",
     }
     assert {row[0] for row in rows} == names
     for row in rows:

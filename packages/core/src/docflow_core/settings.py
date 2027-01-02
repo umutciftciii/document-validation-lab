@@ -70,9 +70,10 @@ class CleanerSettings(Settings):
 
 
 class ApiSettings(Settings):
-    """Webhook gizli değerlerini şifreler. Belge açan worker'a bu anahtar verilmez."""
+    """Gizli değerleri şifreler. Belge açan worker'a bu anahtarlar verilmez."""
 
     webhook_key: SecretStr
+    totp_key: SecretStr
     # Web arayüzünün ilettiği istemci adresini kanıtlar (`client_address.py`).
     web_key: Annotated[SecretStr, Field(min_length=32)]
 

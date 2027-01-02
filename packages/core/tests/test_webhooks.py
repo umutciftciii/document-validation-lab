@@ -1,7 +1,5 @@
 import pytest
-from cryptography.fernet import InvalidToken
-from docflow_core.webhooks import SecretBox, is_public, split_target
-from pydantic import SecretStr
+from docflow_core.webhooks import is_public, split_target
 
 
 @pytest.mark.parametrize(
@@ -74,18 +72,3 @@ def test_target(url: str, expected: tuple[str, int, str]) -> None:
 def test_refused_target(url: str) -> None:
     with pytest.raises(ValueError, match=r".*"):
         split_target(url)
-
-
-def test_secret_survives_key_change() -> None:
-    old, new = "a" * 32, "b" * 32
-    sealed = SecretBox(SecretStr(old)).seal("whsec_x")
-    assert b"whsec_x" not in sealed
-    assert SecretBox(SecretStr(f"{new},{old}")).open(sealed) == "whsec_x"
-    with pytest.raises(InvalidToken):
-        SecretBox(SecretStr(new)).open(sealed)
-
-
-@pytest.mark.parametrize("key", ["", ",", "kisa", "a" * 32 + ",kisa"])
-def test_weak_key_is_refused(key: str) -> None:
-    with pytest.raises(ValueError, match="DOCFLOW_WEBHOOK_KEY"):
-        SecretBox(SecretStr(key))

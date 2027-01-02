@@ -50,6 +50,9 @@ paths:
       tags: [Auth]
       operationId: login
       summary: Oturum aç
+      description: |
+        İki adımlı giriş açıksa doğru parolayla `code` gönderilmediğinde 401 `TOTP_REQUIRED`, kod yanlışsa
+        veya kullanılmışsa 401 `TOTP_INVALID` döner.
       x-sprint: 0
       security: []
       requestBody:
@@ -195,6 +198,114 @@ paths:
               schema: {$ref: '#/components/schemas/Session'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /v1/auth/totp:
+    get:
+      tags: [Auth]
+      operationId: getTotpStatus
+      summary: İki adımlı girişim açık mı
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      responses:
+        '200':
+          description: Durum
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TotpStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Auth]
+      operationId: startTotp
+      summary: İki adımlı giriş kurulumunu başlat
+      description: |
+        `uri` karekod olarak gösterilir; `secret` elle girmek içindir. İkisi de yalnızca bu yanıtta görünür.
+        Kod doğrulanana kadar girişte sorulmaz. Parola yanlışsa 403, zaten açıksa 409 döner.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TotpSetupRequest'}
+      responses:
+        '201':
+          description: Kurulum
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TotpSetup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /v1/auth/totp/confirm:
+    post:
+      tags: [Auth]
+      operationId: confirmTotp
+      summary: İki adımlı girişi aç
+      description: |
+        Uygulamadaki kodla kurulumu bitirir. Kurtarma kodları yalnızca bu yanıtta görünür. Öbür oturumlar
+        kapanır; yanıt yeni oturumu ve çerezi taşır. Kod yanlışsa 403 `TOTP_INVALID` döner.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TotpConfirmation'}
+      responses:
+        '200':
+          description: Açıldı
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TotpEnabled'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /v1/auth/totp/disable:
+    post:
+      tags: [Auth]
+      operationId: disableTotp
+      summary: İki adımlı girişi kapat
+      description: |
+        Parola ve uygulamadaki kod veya bir kurtarma kodu gerekir; biri yanlışsa 403 döner.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin, reviewer, developer, viewer]
+      security: [{SessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TotpDisable'}
+      responses:
+        '204': {description: Kapatıldı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationError'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/ServiceUnavailable'}
@@ -1130,6 +1241,31 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationError'}
+  /v1/members/{user_id}/totp:
+    delete:
+      tags: [Members]
+      operationId: resetMemberTotp
+      summary: Üyenin iki adımlı girişini kapat
+      description: |
+        Telefonunu ve kurtarma kodlarını kaybeden üye içindir. Başka çalışma alanına da üye hesapta ve
+        kişinin kendisinde 409 döner.
+      x-sprint: 5
+      x-ready: true
+      x-scope: null
+      x-roles: [owner, admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': {description: Kapalı}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
   /v1/members/{user_id}/sessions:
     delete:
       tags: [Members]
@@ -1476,6 +1612,8 @@ components:
         - UNAUTHENTICATED
         - FORBIDDEN
         - CSRF_FAILED
+        - TOTP_REQUIRED
+        - TOTP_INVALID
         - NOT_FOUND
         - VALIDATION_FAILED
         - RATE_LIMITED
@@ -1529,6 +1667,52 @@ components:
           type: string
           format: uuid
           description: Kullanıcı birden çok tenant'a üyeyse zorunlu
+        code: {$ref: '#/components/schemas/TotpCode'}
+    TotpCode:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Uygulamadaki altı haneli kod veya bir kurtarma kodu
+    TotpStatus:
+      type: object
+      required: [enabled_at, recovery_codes_left]
+      properties:
+        enabled_at: {type: [string, 'null'], format: date-time}
+        recovery_codes_left: {type: integer, minimum: 0}
+    TotpSetupRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: {type: string, format: password, minLength: 1, maxLength: 256}
+    TotpSetup:
+      type: object
+      required: [secret, uri]
+      properties:
+        secret: {type: string}
+        uri: {type: string}
+    TotpConfirmation:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: {$ref: '#/components/schemas/TotpCode'}
+    TotpEnabled:
+      type: object
+      required: [session, recovery_codes]
+      properties:
+        session: {$ref: '#/components/schemas/Session'}
+        recovery_codes:
+          type: array
+          items: {type: string}
+          description: Her biri bir kez kullanılır
+    TotpDisable:
+      type: object
+      additionalProperties: false
+      required: [password, code]
+      properties:
+        password: {type: string, format: password, minLength: 1, maxLength: 256}
+        code: {$ref: '#/components/schemas/TotpCode'}
     Session:
       type: object
       required: [user, tenant, role, csrf_token, expires_at]
@@ -1550,7 +1734,7 @@ components:
         expires_at: {type: string, format: date-time}
     Member:
       type: object
-      required: [id, email, role, created_at, api_keys]
+      required: [id, email, role, created_at, api_keys, totp_enabled]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
@@ -1560,6 +1744,7 @@ components:
           type: array
           items: {type: string}
           description: Oluşturduğu geçerli API anahtarlarının adları (en yeni önce)
+        totp_enabled: {type: boolean, description: İki adımlı girişi açık mı}
     MemberRoleChange:
       type: object
       additionalProperties: false
