@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { api, failureMessage } from "@/lib/api";
 import type { DocumentRecord, DocumentStatus } from "@/lib/contract";
-import { expiresSoon } from "@/lib/expiry";
+import { expiringAt } from "@/lib/expiry";
 import { timestamp } from "@/lib/format";
 import { documentTypeLabel } from "@/messages/schema-labels";
 import { tr } from "@/messages/tr";
@@ -25,6 +25,11 @@ interface Listing {
   status: DocumentStatus | null;
   items: DocumentRecord[];
   cursor: string | null;
+}
+
+function Expiry({ document }: { document: DocumentRecord }) {
+  const at = expiringAt(document);
+  return at === null ? null : <small className="expiry">{tr.deletion.soonShort(timestamp(at))}</small>;
 }
 
 /** Yenilenen baş kısmı, daha önce yüklenmiş eski belgelerle birleştirir. */
@@ -166,9 +171,7 @@ function DocumentTable({ items }: { items: DocumentRecord[] }) {
             <td className="number">{document.page_count ?? "–"}</td>
             <td>
               <time dateTime={document.created_at}>{timestamp(document.created_at)}</time>
-              {expiresSoon(document) && (
-                <small className="expiry">{tr.deletion.soonShort(timestamp(document.expires_at))}</small>
-              )}
+              <Expiry document={document} />
             </td>
           </tr>
         ))}
