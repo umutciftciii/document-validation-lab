@@ -7,11 +7,10 @@ from __future__ import annotations
 
 from docflow_contracts.types import FieldValue
 
-from docflow_worker.layers.extraction.reading import Line, Reading, fold, join, segments
+from docflow_worker.layers.extraction.reading import Line, Reading, fold, join, segments, sides_meet
 
 LEGAL_END = frozenset(["as", "sti", "sirketi"])
 LEGAL_FORM = frozenset(["ltd", "san", "tic", "ve", "limited", "anonim"]) | LEGAL_END
-SIDE = 0.01  # hizalı sayılan kenar farkı, sayfa genişliğine oranla
 CLOSE = 0.5  # unvanın iki satırı arasındaki en geniş boşluk, satır yüksekliği cinsinden
 MORE_LINES = 2
 COLUMN_GAP = 1.5
@@ -63,9 +62,7 @@ def own_column(tokens: Line) -> Line:
 
 
 def beneath(upper: Line, lower: Line) -> bool:
-    a, b = join(upper), join(lower)
-    middle = abs(a[0] + a[2] - b[0] - b[2]) / 2
-    return min(abs(a[0] - b[0]), abs(a[2] - b[2]), middle) <= SIDE
+    return sides_meet(join(upper), join(lower))
 
 
 def follows(upper: Line, lower: Line, close: float = CLOSE) -> bool:

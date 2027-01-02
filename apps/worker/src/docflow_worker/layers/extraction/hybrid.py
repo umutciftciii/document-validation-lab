@@ -53,9 +53,16 @@ def assemble(
     if invoice.applies(schema):
         invoice.settle_header(answer, result, reading, own_ids)
         invoice.settle_amounts(result, reading)
+    proven = {invoice.TABLE: invoice.balanced_rows(reading)} if invoice.applies(schema) else {}
     for table in schema.tables:
         finish_text(result.lines[table.name], result.tables[table.name], reading, table)
-        found = complete(result.lines[table.name], result.tables[table.name], reading, table)
+        found = complete(
+            result.lines[table.name],
+            result.tables[table.name],
+            reading,
+            table,
+            proven.get(table.name, ()),
+        )
         result.lines[table.name] = [line for line, _ in found]
         found = settle_cells([line for line, _ in found], [row for _, row in found], reading, table)
         result.lines[table.name] = [line for line, _ in found]

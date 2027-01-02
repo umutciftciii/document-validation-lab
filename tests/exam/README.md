@@ -1,6 +1,6 @@
 # Sınav setleri
 
-Çıkarıcının **tanımadığı** düzenlerde uçtan uca doğru JSON üretip üretmediğini ölçer. Beş set vardır:
+Çıkarıcının **tanımadığı** düzenlerde uçtan uca doğru JSON üretip üretmediğini ölçer. Altı set vardır:
 
 | Set | Belge | Kaynak |
 |---|---|---|
@@ -8,17 +8,18 @@
 | Türkçe 2 | 40 fatura, birinciden ayrı 6 iskelet, etiket, firma ve kalem sözcükleri; aynı kalite dağılımı. Başlığı üstte bilgi tablosu, ayrı birim sütunu, iki dilli etiket, vergi dairesiyle bitişik VKN | `build_second.py`; 01.01.2027'de, Sprint 3 düzeltmeleri başlamadan donduruldu. `sinav-setleri/turkce-2.tar.gz`, cevaplar `cevaplar-2.json` |
 | Türkçe 3 | 40 fatura: internette açık duran 34 gerçek e-Fatura/e-Arşiv tasarımı (Gelir İdaresi'ninki ve entegratörlerinkiler), uydurma verilerle; aynı kalite dağılımı | `build_third.py`, `ubl.py`; 01.01.2027'de donduruldu. Tasarımların adresleri `tasarimlar.json`, kopyaları `sinav-setleri/turkce-3-tasarimlar.tar.gz`; belgeler `turkce-3.tar.gz`, cevaplar `cevaplar-3.json` |
 | Türkçe 4 | 40 fatura: 8 yeni iskelet, yeni etiket, firma ve kalem sözcükleri; açıklamalar uzun, sütunları dar, hücre hizası ve boşluğu değişken; aynı kalite dağılımı | `build_fourth.py`; 01.01.2027'de, S5-1 ve S5-2 bittikten sonra, sonuç görülmeden donduruldu. Açık duran yeni gerçek tasarım bulunamadığı için düzenleri bu projenin yazarı çizdi. `sinav-setleri/turkce-4.tar.gz`, cevaplar `cevaplar-4.json` |
+| Türkçe 5 | 40 fatura: 8 yeni iskelet, yeni etiket, firma ve kalem sözcükleri; hücre hizası, boşluğu ve sütun genişliği dördüncü setle aynı dağılımda; aynı kalite dağılımı | `build_fifth.py`; 02.01.2027'de, S5-7..S5-9 bittikten sonra, sonuç görülmeden donduruldu. Düzenleri bu projenin yazarı çizdi. `sinav-setleri/turkce-5.tar.gz`, cevaplar `cevaplar-5.json` |
 | Yabancı | 167 İngilizce fatura: dijital, tarama, fotoğraf, çok sayfalı, el yazısı | InvoiceParser Pro, [Invoice Extraction Benchmark v1](https://huggingface.co/datasets/drew-ipp/invoice-extraction-benchmark), CC BY 4.0. Depoya konmaz, sabit sürümü indirilir |
 
-Public CI'a aktarım kuralı PDF taşımaz; bu yüzden belgeler depoya konmaz. `sinav-setleri/` içindeki `turkce.tar.gz`, `turkce-2.tar.gz`, `turkce-3.tar.gz` ve `turkce-4.tar.gz` `exam/` altında açılınca belgeyle çalışan testler de çalışır, yoksa atlanır. Arşiv kullanılır, çünkü proje dosyaları klasörü tek tek konan görsellere üst veri ekler ve özetleri bozar.
+Public CI'a aktarım kuralı PDF taşımaz; bu yüzden belgeler depoya konmaz. `sinav-setleri/` içindeki `turkce.tar.gz`, `turkce-2.tar.gz`, `turkce-3.tar.gz`, `turkce-4.tar.gz` ve `turkce-5.tar.gz` `exam/` altında açılınca belgeyle çalışan testler de çalışır, yoksa atlanır. Arşiv kullanılır, çünkü proje dosyaları klasörü tek tek konan görsellere üst veri ekler ve özetleri bozar.
 
 ## Kurallar
-1. Türkçe ve Yabancı set çıkarıcı yazılmadan, Türkçe 2 doğruluk düzeltmeleri yapılmadan, Türkçe 3 ise son hâliyle ürün ölçülmeden önce donduruldu. Özetler `cevaplar.json`, `cevaplar-2.json`, `cevaplar-3.json`, `cevaplar-4.json` ve `documents.py` içindedir; değişen dosya okunmaz.
+1. Türkçe ve Yabancı set çıkarıcı yazılmadan, Türkçe 2 doğruluk düzeltmeleri yapılmadan, Türkçe 3 ise son hâliyle ürün ölçülmeden önce donduruldu. Özetler `cevaplar.json`, `cevaplar-2.json`, `cevaplar-3.json`, `cevaplar-4.json`, `cevaplar-5.json` ve `documents.py` içindedir; değişen dosya okunmaz.
 2. Kapalı bir set hiçbir okuyucuya veya çıkarıcıya verilmez ve yalnızca bir kez ölçülür. Düzeltmeler `tests/samples` ve açılmış setlerle yapılır.
 3. Açıldıktan sonra sonuca bakılarak kural, istem veya eşik değiştirilirse set artık sınav seti değildir; yeni set gerekir.
 4. Çıkarıcı kodu, istemi ve testleri bu klasördeki etiketlerden alıntı yapmaz.
 
-**Durum:** Kapalı set kalmadı. Türkçe ve Yabancı S2-5'te (docs/11), Türkçe 2 S3-4'te (docs/12), Türkçe 3 S4-11'de (docs/16), Türkçe 4 S5-3'te (docs/17) 01.01.2027'de açıldı. Bunlar artık yalnızca geliştirme setidir; sonuçları başarı ölçüsü olarak gösterilmez. Sonraki ölçüm yeni bir kapalı set ister.
+**Durum:** Kapalı set kalmadı. Türkçe ve Yabancı S2-5'te (docs/11), Türkçe 2 S3-4'te (docs/12), Türkçe 3 S4-11'de (docs/16), Türkçe 4 S5-3'te (docs/17) 01.01.2027'de, Türkçe 5 S5-10'da (docs/18) 02.01.2027'de açıldı. Bunlar artık yalnızca geliştirme setidir; sonuçları başarı ölçüsü olarak gösterilmez.
 
 **Türkçe 4'te puanlanmayan iki belge:** `12-blok-sade.jpg` ve `18-cift-uc-oran.jpg` iki sayfaya taşmış, fotoğrafları yalnızca ilk sayfadan üretilmiş. Hata ölçüm sırasında görüldü; set değiştirilmedi, `documents.py` içindeki `FAULTY` bu ikisini ölçüm dışı bırakır.
 

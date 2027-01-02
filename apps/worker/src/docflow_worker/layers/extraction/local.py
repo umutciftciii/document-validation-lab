@@ -20,7 +20,7 @@ ANSWER_TOKENS = 4000
 
 
 class LocalExtractor:
-    version = "nuextract3-q4-hybrid-5"
+    version = "nuextract3-q4-hybrid-6"
 
     def __init__(self, url: str, seconds: float = SECONDS) -> None:
         self._model = ModelService(url, seconds)
