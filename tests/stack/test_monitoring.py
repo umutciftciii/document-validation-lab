@@ -44,10 +44,12 @@ def open_alarms(stack: Stack) -> set[str]:
 def test_metrics_describe_the_system_without_naming_anyone(client: Client, stack: Stack) -> None:
     client.processed(A)
     eventually(lambda: metrics(stack).get(("jobs_finished_last_hour", "", "succeeded"), 0) >= 1)
+    # Kuyruk kesintisinden sonra nabızlar birkaç saniyede geri gelir.
+    expected = {("workers", "worker"): 1, ("workers", "webhooks"): 1}
+    eventually(lambda: expected.items() <= metrics(stack).items())
     found = metrics(stack)
     for service in ("api", "postgres", "queue", "object_storage"):
         assert found["up", service] == 1
-    assert (found["workers", "worker"], found["workers", "webhooks"]) == (1, 1)
     assert found["stage_seconds_last_hour", "ocr", "max"] >= 0
     assert 0 < found["disk_free_ratio",] < 1
     text = raw(stack, "monitor") + raw(stack, "api")

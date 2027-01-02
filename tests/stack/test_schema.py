@@ -45,8 +45,10 @@ INSERT INTO processing_job (id, tenant_id, document_id, attempt)
   VALUES (%(id)s, %(tenant)s, %(id)s, 1);
 INSERT INTO extraction (id, tenant_id, document_id, job_id, schema_version_id, revision, status)
   VALUES (%(id)s, %(tenant)s, %(id)s, %(id)s, %(schema)s, 1, 'needs_review');
-INSERT INTO schema_example (tenant_id, schema_version_id, document_id, layout, answer)
-  VALUES (%(tenant)s, %(schema)s, %(id)s, 'FATURA', '{"fields": {}, "tables": {}}');
+INSERT INTO schema_example (tenant_id, schema_version_id, document_id, layout, answer,
+    document_expires_at)
+  VALUES (%(tenant)s, %(schema)s, %(id)s, 'FATURA', '{"fields": {}, "tables": {}}',
+    now() + interval '2 days');
 INSERT INTO extracted_field (tenant_id, extraction_id, path, value_type, value, evidence_source,
     page, validation)
   VALUES (%(tenant)s, %(id)s, 'total', 'decimal', '"120.00"', 'ocr', 1,
@@ -83,6 +85,10 @@ def admin(stack: Stack) -> Iterator[Connection]:
 
 @pytest.fixture(scope="module")
 def documents(admin: Connection) -> dict[UUID, UUID]:
+    return fill(admin)
+
+
+def fill(admin: Connection) -> dict[UUID, UUID]:
     """Her tabloya iki tenant için birer satır koyar; belge kimliklerini döner."""
     ids = {A: uuid4(), B: uuid4()}
     for name in TENANTS:
@@ -353,6 +359,24 @@ def test_checks_match_contract_enums(admin: Connection) -> None:
         assert {row[0] for row in rows} == set(values), f"{table}.{column}"
 
 
+def keep_examples_round_trip(stack: Stack, name: str, url: str) -> None:
+    """0018: var olan örneğin belgesi süresiz olur; geri alınca kendi tarihi döner."""
+    dates = (
+        "SELECT d.expires_at = 'infinity', e.document_expires_at > now() + interval '1 day'"
+        " FROM document d JOIN schema_example e ON e.document_id = d.id"
+    )
+    target = (
+        stack.database_url("postgres", "POSTGRES_PASSWORD").removesuffix("/docflow") + f"/{name}"
+    )
+    with psycopg.connect(target, autocommit=True) as admin:
+        fill(admin)
+        migrate.run(url, "downgrade", "0017")
+        restored = admin.execute("SELECT expires_at > now() + interval '1 day' FROM document")
+        assert restored.fetchall() == [(True,), (True,)]
+        migrate.run(url, "upgrade", "head")
+        assert admin.execute(dates).fetchall() == [(True, True), (True, True)]
+
+
 def test_migration_and_seed_round_trip(stack: Stack, admin: Connection) -> None:
     """Ayrı veritabanında ileri, geri, ileri; demo verisi iki kez."""
     name = "docflow_migration_test"
@@ -377,5 +401,6 @@ def test_migration_and_seed_round_trip(stack: Stack, admin: Connection) -> None:
             assert count(connection, "user_account") == 10
             with tenant_transaction(connection, A):
                 assert count(connection, "flow") == 1
+        keep_examples_round_trip(stack, name, url)
     finally:
         admin.execute(f"DROP DATABASE {name} WITH (FORCE)".encode())

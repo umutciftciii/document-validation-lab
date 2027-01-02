@@ -557,4 +557,6 @@ def test_document_type_is_defined_and_taught(page: Page, client: Client) -> None
     page.get_by_role("link", name="Türler").click()
     page.get_by_text("Örnekleri göster").click()
     page.get_by_role("button", name="Örneği kaldır: ornek.pdf").click()
+    question = page.get_by_role("group", name="Örneği kaldır: ornek.pdf")
+    question.get_by_role("button", name="Kaldır", exact=True).click()
     expect(page.get_by_role("link", name="ornek.pdf")).to_have_count(0)

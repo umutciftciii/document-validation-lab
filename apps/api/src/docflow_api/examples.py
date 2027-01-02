@@ -1,7 +1,7 @@
 """Belge tanıtma: `/v1/schemas/{schema_version_id}/examples`.
 
 Örnek, kişinin onayladığı bir belgedir. Aynı tasarımdaki sonraki belgeler okunurken modele
-gösterilir. Belge silinince örnek de silinir.
+gösterilir. Örnek durdukça belgenin saklama süresi dolmaz; belge elle silinince örnek de silinir.
 """
 
 from typing import Annotated, Any
@@ -81,17 +81,20 @@ def create_schema_example(
             principal.limit(connection, "schema_example", MAX_EXAMPLES)
             row = connection.execute(
                 "INSERT INTO schema_example"
-                " (tenant_id, schema_version_id, document_id, layout, answer)"
-                " VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                " (tenant_id, schema_version_id, document_id, layout, answer, document_expires_at)"
+                " SELECT %s, %s, id, %s, %s, expires_at FROM document WHERE id = %s RETURNING id",
                 [
                     principal.tenant_id,
                     schema_version_id,
-                    body.document_id,
                     layout(connection, last),
                     Jsonb(answer(connection, last)),
+                    body.document_id,
                 ],
             ).fetchone()
             assert row is not None  # noqa: S101
+            connection.execute(
+                "UPDATE document SET expires_at = 'infinity' WHERE id = %s", [body.document_id]
+            )
             metadata = {"document_id": str(body.document_id)}
             principal.audit(
                 connection, "schema.example_added", "schema", schema_version_id, metadata
@@ -110,11 +113,15 @@ def create_schema_example(
 @router.delete("/{example_id}", status_code=204)
 def delete_schema_example(schema_version_id: UUID, example_id: UUID, principal: Manager) -> None:
     with principal.transaction() as connection:
-        deleted = connection.execute(
-            "DELETE FROM schema_example WHERE id = %s AND schema_version_id = %s",
+        # Süresi geçmiş belge erişime hemen kapanır ve temizlikçinin sırasına girer.
+        restored = connection.execute(
+            "WITH removed AS (DELETE FROM schema_example WHERE id = %s AND schema_version_id = %s"
+            " RETURNING document_id, document_expires_at)"
+            " UPDATE document SET expires_at = document_expires_at FROM removed"
+            " WHERE id = document_id",
             [example_id, schema_version_id],
         )
-        if deleted.rowcount == 0:
+        if restored.rowcount == 0:
             raise not_found()
         principal.audit(connection, "schema.example_removed", "schema", schema_version_id)
 

@@ -92,6 +92,7 @@ function TypeFolder({ flow, schema, tone, manager }: FolderProps) {
   const [examples, setExamples] = useState<SchemaExample[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<SchemaExample | null>(null);
   const schemaId = flow.active_schema_version_id;
 
   useEffect(() => {
@@ -112,6 +113,7 @@ function TypeFolder({ flow, schema, tone, manager }: FolderProps) {
       if (!handleSignedOut(error)) setFailure(failureMessage(error));
     }
     setBusy(false);
+    setRemoving(null);
   }
 
   return (
@@ -127,16 +129,16 @@ function TypeFolder({ flow, schema, tone, manager }: FolderProps) {
         <details>
           <summary>{tr.types.show}</summary>
           <ul>
-            {examples.map(({ id, document_id, filename }) => (
-              <li key={id}>
-                <Link href={`/belgeler/${document_id}`}>{filename}</Link>
+            {examples.map((example) => (
+              <li key={example.id}>
+                <Link href={`/belgeler/${example.document_id}`}>{example.filename}</Link>
                 {manager && (
                   <button
                     type="button"
                     className="quiet"
                     disabled={busy}
-                    aria-label={tr.types.removeOf(filename)}
-                    onClick={() => void remove(id)}
+                    aria-label={tr.types.removeOf(example.filename)}
+                    onClick={() => setRemoving(example)}
                   >
                     {tr.types.remove}
                   </button>
@@ -145,6 +147,22 @@ function TypeFolder({ flow, schema, tone, manager }: FolderProps) {
             ))}
           </ul>
         </details>
+      )}
+      {removing !== null && (
+        <div className="confirm" role="group" aria-label={tr.types.removeOf(removing.filename)}>
+          <p>{tr.types.removeWarning(removing.filename)}</p>
+          <button type="button" disabled={busy} autoFocus onClick={() => setRemoving(null)}>
+            {tr.types.cancel}
+          </button>
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={() => void remove(removing.id)}
+          >
+            {tr.types.remove}
+          </button>
+        </div>
       )}
       {failure !== null && <Notice kind="error">{failure}</Notice>}
       {manager && (
